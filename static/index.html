@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VaaniStream</title>
+  <style>
+    :root {
+      --bg: #f4efe4;
+      --ink: #1d1a16;
+      --muted: #5d564c;
+      --line: #cfc4b0;
+      --card: #fffaf1;
+      --naive: #c4513a;
+      --opt: #2f6f4e;
+      --accent: #d9a441;
+      --chip: #efe4cf;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--line);
+    }
+    h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
+    .toggle {
+      display: flex;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--chip);
+    }
+    .toggle button {
+      border: 0;
+      background: transparent;
+      padding: 8px 14px;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .toggle button.active {
+      background: var(--ink);
+      color: #fff;
+    }
+    .badge {
+      border: 1px solid #8fbf9f;
+      background: #e5f4ea;
+      color: #215c38;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 16px;
+      padding: 16px 22px 24px;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    button.action {
+      border: 1px solid var(--ink);
+      background: var(--ink);
+      color: white;
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button.ghost {
+      background: transparent;
+      color: var(--ink);
+    }
+    button.danger {
+      background: #8d2d2d;
+      border-color: #8d2d2d;
+    }
+    .prompt {
+      width: 100%;
+      text-align: left;
+      background: var(--chip);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+    .transcript, .reply {
+      min-height: 72px;
+      white-space: pre-wrap;
+      background: #fff;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      margin-top: 8px;
+    }
+    .prism {
+      margin-top: 10px;
+      border: 1px solid #9bb4d4;
+      background: #eef4fb;
+      border-radius: 8px;
+      padding: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-wrap { margin: 10px 0 14px; }
+    .bar-label { font-size: 13px; margin-bottom: 4px; }
+    .bar {
+      display: flex;
+      height: 28px;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #efe8da;
+    }
+    .seg { height: 100%; }
+    .seg.vad { background: #c9b48a; }
+    .seg.prism { background: #7aa0c4; }
+    .seg.stt { background: #6aa37a; }
+    .seg.llm { background: #d9a441; }
+    .seg.tts { background: #c4513a; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    .status { color: var(--muted); font-size: 13px; }
+    .events {
+      max-height: 120px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>VaaniStream</h1>
+    <div class="toggle" id="modeToggle">
+      <button data-mode="naive" id="modeNaive">Naive REST</button>
+      <button data-mode="vaanistream" id="modeOpt" class="active">VaaniStream</button>
+    </div>
+    <div class="badge" id="ttfaBadge">live TTFA: —</div>
+  </header>
+  <main>
+    <section>
+      <h2>LIVE CALL / MIC + TRANSCRIPT</h2>
+      <div class="status" id="connStatus">connecting…</div>
+      <div class="row">
+        <button class="action" id="micBtn">Start mic</button>
+        <button class="action danger" id="bargeBtn">Barge-in</button>
+      </div>
+      <div class="row" id="promptRow"></div>
+      <div class="transcript" id="userText">User transcript will show here.</div>
+      <div class="reply" id="botText">Assistant reply will show here.</div>
+      <div class="prism" id="prismBox">Prism gate: waiting for a short pause.</div>
+      <div class="events" id="eventLog"></div>
+    </section>
+    <section>
+      <h2>LATENCY WATERFALL (naive vs VaaniStream)</h2>
+      <div class="bar-wrap">
+        <div class="bar-label" id="naiveLabel">Naive sequential: —</div>
+        <div class="bar" id="naiveBar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="optLabel">VaaniStream: —</div>
+        <div class="bar" id="optBar"></div>
+      </div>
+      <h2>PER-STAGE NUMBERS</h2>
+      <table>
+        <thead>
+          <tr><th>stage</th><th>naive p50</th><th>vs p50</th><th>naive p95</th><th>vs p95</th></tr>
+        </thead>
+        <tbody id="stageTable">
+          <tr><td colspan="5">Run a turn or the benchmark to fill this table.</td></tr>
+        </tbody>
+      </table>
+      <div class="row" style="margin-top:12px">
+        <button class="action ghost" id="benchBtn">Run comparison bench</button>
+        <button class="action ghost" id="exportBtn">Export JSON</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const state = {
+      mode: "vaanistream",
+      ws: null,
+      micOn: false,
+      audioCtx: null,
+      processor: null,
+      source: null,
+      stream: null,
+      lastTelemetry: { naive: null, vaanistream: null },
+      lastBench: null,
+      playback: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function logEvent(text) {
+      const line = document.createElement("div");
+      line.textContent = text;
+      $("eventLog").prepend(line);
+    }
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws/voice`);
+      state.ws = ws;
+      ws.onopen = () => { $("connStatus").textContent = "socket open"; };
+      ws.onclose = () => {
+        $("connStatus").textContent = "socket closed, retrying…";
+        setTimeout(connect, 800);
+      };
+      ws.onmessage = (ev) => onEvent(JSON.parse(ev.data));
+    }
+
+    function send(payload) {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        state.ws.send(JSON.stringify(payload));
+      }
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      $("modeNaive").classList.toggle("active", mode === "naive");
+      $("modeOpt").classList.toggle("active", mode === "vaanistream");
+      send({ type: "set_mode", mode });
+    }
+
+    function renderBar(el, tel, maxMs) {
+      el.innerHTML = "";
+      if (!tel) return;
+      const stages = [
+        ["vad", tel.vad_ms],
+        ["prism", tel.prism_ms],
+        ["stt", tel.stt_ms],
+        ["llm", tel.llm_ttft_ms],
+        ["tts", tel.tts_ttfb_ms],
+      ];
+      for (const [name, value] of stages) {
+        const seg = document.createElement("div");
+        seg.className = `seg ${name}`;
+        const width = Math.max(2, ((value || 0) / maxMs) * 100);
+        seg.style.width = `${width}%`;
+        seg.title = `${name}: ${value ?? "n/a"} ms`;
+        el.appendChild(seg);
+      }
+    }
+
+    function renderTelemetry(tel) {
+      state.lastTelemetry[tel.mode] = tel;
+      const naive = state.lastTelemetry.naive;
+      const opt = state.lastTelemetry.vaanistream;
+      const maxMs = Math.max(
+        400,
+        naive?.ttfa_ms || 0,
+        opt?.ttfa_ms || 0,
+        1800
+      );
+      $("naiveLabel").textContent = naive
+        ? `Naive sequential: ${naive.ttfa_ms?.toFixed?.(1) ?? naive.ttfa_ms} ms TTFA`
+        : "Naive sequential: —";
+      $("optLabel").textContent = opt
+        ? `VaaniStream: ${opt.ttfa_ms?.toFixed?.(1) ?? opt.ttfa_ms} ms TTFA`
+        : "VaaniStream: —";
+      renderBar($("naiveBar"), naive, maxMs);
+      renderBar($("optBar"), opt, maxMs);
+      if (tel.ttfa_ms != null) {
+        $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${tel.mode})`;
+      }
+      if (tel.transcript) $("userText").textContent = tel.transcript;
+      if (tel.reply) $("botText").textContent = tel.reply;
+    }
+
+    function renderBench(payload) {
+      state.lastBench = payload;
+      const rows = ["vad_ms", "prism_ms", "stt_ms", "llm_ttft_ms", "tts_ttfb_ms", "ttfa_ms"];
+      const body = $("stageTable");
+      body.innerHTML = "";
+      for (const key of rows) {
+        const n = payload.naive.summary[key];
+        const v = payload.vaanistream.summary[key];
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v.p95)}</td>`;
+        body.appendChild(tr);
+      }
+      const naiveTurn = payload.naive.turns[0];
+      const optTurn = payload.vaanistream.turns[0];
+      if (naiveTurn) {
+        state.lastTelemetry.naive = naiveTurn;
+      }
+      if (optTurn) {
+        state.lastTelemetry.vaanistream = optTurn;
+      }
+      const maxMs = Math.max(400, naiveTurn?.ttfa_ms || 0, optTurn?.ttfa_ms || 0, 1800);
+      $("naiveLabel").textContent = naiveTurn
+        ? `Naive sequential: ${Number(naiveTurn.ttfa_ms).toFixed(1)} ms TTFA`
+        : "Naive sequential: —";
+      $("optLabel").textContent = optTurn
+        ? `VaaniStream: ${Number(optTurn.ttfa_ms).toFixed(1)} ms TTFA`
+        : "VaaniStream: —";
+      renderBar($("naiveBar"), naiveTurn, maxMs);
+      renderBar($("optBar"), optTurn, maxMs);
+    }
+
+    function fmt(value) {
+      return value == null ? "n/a" : Number(value).toFixed(1);
+    }
+
+    function playWavBase64(b64) {
+      try {
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const blob = new Blob([bytes], { type: "audio/wav" });
+        const url = URL.createObjectURL(blob);
+        if (state.playback) {
+          state.playback.pause();
+          URL.revokeObjectURL(state.playback.src);
+        }
+        const audio = new Audio(url);
+        state.playback = audio;
+        audio.play().catch(() => {});
+      } catch (err) {
+        logEvent(`audio play skipped: ${err}`);
+      }
+    }
+
+    function onEvent(msg) {
+      if (msg.type === "hello") {
+        $("connStatus").textContent = msg.dry_run
+          ? "connected · dry-run (no API key needed)"
+          : "connected · live Sarvam APIs";
+        const row = $("promptRow");
+        row.innerHTML = "";
+        for (const prompt of msg.prompts || []) {
+          const btn = document.createElement("button");
+          btn.className = "prompt";
+          btn.textContent = prompt.text;
+          btn.onclick = () => {
+            $("userText").textContent = prompt.text;
+            $("botText").textContent = "";
+            send({ type: "test_turn", id: prompt.id });
+          };
+          row.appendChild(btn);
+        }
+        return;
+      }
+      if (msg.type === "vad") {
+        logEvent(`vad ${msg.event} @ ${Number(msg.time_ms).toFixed(0)} ms`);
+        return;
+      }
+      if (msg.type === "prism") {
+        $("prismBox").textContent =
+          `Prism gate: end_of_turn=${msg.end_of_turn}  lang=${msg.language}  interrupt=${msg.interrupt}  ${msg.latency_ms} ms  source=${msg.source}`;
+        return;
+      }
+      if (msg.type === "transcript") {
+        $("userText").textContent = msg.text || "";
+        return;
+      }
+      if (msg.type === "llm_token") {
+        $("botText").textContent += msg.text || "";
+        return;
+      }
+      if (msg.type === "clause") {
+        logEvent(`clause: ${msg.text}`);
+        return;
+      }
+      if (msg.type === "audio" && msg.data) {
+        if (msg.first) logEvent("first audio chunk");
+        playWavBase64(msg.data);
+        return;
+      }
+      if (msg.type === "telemetry") {
+        renderTelemetry(msg);
+        logEvent(`telemetry ${msg.mode} ttfa=${msg.ttfa_ms}`);
+        return;
+      }
+      if (msg.type === "barge_in" || msg.type === "cancelled") {
+        if (state.playback) state.playback.pause();
+        logEvent(`barge-in ${msg.barge_in_ms ?? ""} ms`);
+        return;
+      }
+      if (msg.type === "benchmark") {
+        renderBench(msg);
+        return;
+      }
+      if (msg.type === "error") {
+        logEvent(`error: ${msg.message}`);
+      }
+    }
+
+    function downsampleTo16k(float32, inputRate) {
+      if (inputRate === 16000) return float32;
+      const ratio = inputRate / 16000;
+      const outLen = Math.floor(float32.length / ratio);
+      const out = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        out[i] = float32[Math.floor(i * ratio)];
+      }
+      return out;
+    }
+
+    function floatTo16BitPCM(float32) {
+      const out = new Int16Array(float32.length);
+      for (let i = 0; i < float32.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32[i]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return out;
+    }
+
+    function b64FromInt16(int16) {
+      const bytes = new Uint8Array(int16.buffer);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+
+    async function startMic() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AudioContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      processor.onaudioprocess = (event) => {
+        if (!state.micOn) return;
+        const input = event.inputBuffer.getChannelData(0);
+        const down = downsampleTo16k(input, ctx.sampleRate);
+        const pcm = floatTo16BitPCM(down);
+        send({ type: "pcm", data: b64FromInt16(pcm) });
+      };
+      source.connect(processor);
+      processor.connect(ctx.destination);
+      state.audioCtx = ctx;
+      state.processor = processor;
+      state.source = source;
+      state.stream = stream;
+      state.micOn = true;
+      $("micBtn").textContent = "Stop mic";
+      send({ type: "start_mic" });
+    }
+
+    function stopMic() {
+      state.micOn = false;
+      send({ type: "stop_mic" });
+      if (state.processor) state.processor.disconnect();
+      if (state.source) state.source.disconnect();
+      if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+      if (state.audioCtx) state.audioCtx.close();
+      $("micBtn").textContent = "Start mic";
+    }
+
+    $("modeNaive").onclick = () => setMode("naive");
+    $("modeOpt").onclick = () => setMode("vaanistream");
+    $("micBtn").onclick = () => (state.micOn ? stopMic() : startMic().catch((err) => logEvent(String(err))));
+    $("bargeBtn").onclick = () => {
+      if (state.playback) state.playback.pause();
+      send({ type: "barge_in" });
+    };
+    $("benchBtn").onclick = () => send({ type: "run_benchmark" });
+    $("exportBtn").onclick = async () => {
+      const payload = state.lastBench || state.lastTelemetry;
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "vaanistream-latency.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    connect();
+  </script>
+</body>
+</html>
