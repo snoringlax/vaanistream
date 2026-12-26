@@ -1,0 +1,60 @@
+"""Per-turn latency telemetry."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+
+def _round(value: float | None) -> float | None:
+    if value is None:
+        return None
+    return round(float(value), 2)
+
+
+@dataclass
+class TurnTelemetry:
+    mode: str
+    vad_ms: float | None = None
+    prism_ms: float | None = None
+    stt_ms: float | None = None
+    llm_ttft_ms: float | None = None
+    tts_ttfb_ms: float | None = None
+    ttfa_ms: float | None = None
+    total_ms: float | None = None
+    barge_in_ms: float | None = None
+    prompt_id: str | None = None
+    transcript: str | None = None
+    reply: str | None = None
+    clauses: list[str] = field(default_factory=list)
+    prism: dict[str, Any] | None = None
+    errors: list[str] = field(default_factory=list)
+    dry_run: bool = False
+    cancelled: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        for key in (
+            "vad_ms",
+            "prism_ms",
+            "stt_ms",
+            "llm_ttft_ms",
+            "tts_ttfb_ms",
+            "ttfa_ms",
+            "total_ms",
+            "barge_in_ms",
+        ):
+            payload[key] = _round(payload[key])
+        return payload
+
+
+STAGE_KEYS = (
+    "vad_ms",
+    "prism_ms",
+    "stt_ms",
+    "llm_ttft_ms",
+    "tts_ttfb_ms",
+    "ttfa_ms",
+    "total_ms",
+    "barge_in_ms",
+)
