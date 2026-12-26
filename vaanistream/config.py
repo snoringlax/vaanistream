@@ -23,6 +23,7 @@ FRAME_MS = 20
 NAIVE_SILENCE_MS = 600
 SHORT_PAUSE_MS = 180
 LONG_SILENCE_MS = 600
+EOT_THRESHOLD = 0.62
 
 SYSTEM_PROMPT = (
     "You are a concise Indian-language voice assistant. "
@@ -30,13 +31,94 @@ SYSTEM_PROMPT = (
     "Do not use markdown, lists, or emoji."
 )
 
+# Bulbul:v4-flash and Saaras REST both accept these 10 Indic codes.
+# Odia is od-IN on REST STT/TTS (or-IN is the realtime STT spelling).
+INDIC_LANGUAGE_CODES = (
+    "hi-IN",
+    "ta-IN",
+    "te-IN",
+    "kn-IN",
+    "bn-IN",
+    "mr-IN",
+    "gu-IN",
+    "ml-IN",
+    "pa-IN",
+    "od-IN",
+)
+
 LANGUAGE_TO_TTS = {
     "hinglish": "hi-IN",
     "hindi": "hi-IN",
     "english": "en-IN",
     "tamil": "ta-IN",
+    "telugu": "te-IN",
+    "kannada": "kn-IN",
+    "bengali": "bn-IN",
+    "marathi": "mr-IN",
+    "gujarati": "gu-IN",
+    "malayalam": "ml-IN",
+    "punjabi": "pa-IN",
+    "odia": "od-IN",
     "other_indic": "hi-IN",
     "ta-IN": "ta-IN",
     "hi-IN": "hi-IN",
+    "te-IN": "te-IN",
+    "kn-IN": "kn-IN",
+    "bn-IN": "bn-IN",
+    "mr-IN": "mr-IN",
+    "gu-IN": "gu-IN",
+    "ml-IN": "ml-IN",
+    "pa-IN": "pa-IN",
+    "od-IN": "od-IN",
     "en-IN": "en-IN",
 }
+
+# Day-2 live public-API observations used by --mock / replay.
+# Prism p50 1315.2 ms is the serial bottleneck v2 overlaps with LLM prefill.
+MOCK_LIVE = {
+    "naive": {
+        "vad_ms": 600.0,
+        "prism_ms": 0.0,
+        "stt_ms": 412.0,
+        "llm_ttft_ms": 826.1,
+        "llm_full_ms": 826.1,
+        "tts_ttfb_ms": 3162.4,
+        "ttfa_p50_ms": 5000.5,
+        "ttfa_p95_ms": 6065.5,
+    },
+    "vaanistream_v1": {
+        "vad_ms": 180.0,
+        "prism_ms": 1315.2,
+        "stt_ms": 410.0,
+        "llm_ttft_ms": 718.3,
+        "tts_ttfb_ms": 1298.8,
+        "ttfa_p50_ms": 3922.3,
+        "ttfa_p95_ms": 4052.4,
+    },
+    "vaanistream_v2": {
+        "vad_ms": 180.0,
+        "prism_ms": 1315.2,
+        "stt_ms": 410.0,
+        "llm_ttft_ms": 718.3,
+        "tts_ttfb_ms": 1298.8,
+    },
+    "prism_p95_ms": 1466.3,
+}
+
+MODE_ALIASES = {
+    "naive": "naive",
+    "serial": "naive",
+    "vaanistream": "vaanistream_v1",
+    "vaanistream_v1": "vaanistream_v1",
+    "v1": "vaanistream_v1",
+    "vaanistream_v2": "vaanistream_v2",
+    "v2": "vaanistream_v2",
+    "speculative": "vaanistream_v2",
+}
+
+
+def canonical_mode(mode: str | None) -> str:
+    key = (mode or "vaanistream_v2").strip().lower()
+    if key not in MODE_ALIASES:
+        raise ValueError(f"unknown pipeline mode: {mode}")
+    return MODE_ALIASES[key]

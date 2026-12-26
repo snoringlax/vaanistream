@@ -8,6 +8,7 @@ API-error paths use a deterministic heuristic.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -15,7 +16,8 @@ from typing import Any, Callable
 
 import httpx
 
-from vaanistream.config import PRISM_MODEL, PRISM_URL
+from vaanistream.config import EOT_THRESHOLD, PRISM_MODEL, PRISM_URL
+from vaanistream.languages import LANGUAGES, PRISM_LANGUAGE_TO_CODE
 
 log = logging.getLogger("vaanistream.prism")
 
@@ -30,6 +32,11 @@ INCOMPLETE_TAILS = {
     "toh",
     "to",
     "matlab",
+    "mane",
+    "mhanje",
+    "ante",
+    "andre",
+    "athu",
     "like",
     "because",
     "kyunki",
@@ -37,6 +44,7 @@ INCOMPLETE_TAILS = {
     "the",
     "a",
     "ek",
+    "wait",
 }
 QUESTION_WORDS = {
     "kya",
@@ -47,6 +55,13 @@ QUESTION_WORDS = {
     "kahan",
     "kyun",
     "enna",
+    "enti",
+    "enu",
+    "ki",
+    "kay",
+    "shu",
+    "entha",
+    "kana",
     "what",
     "how",
     "why",
@@ -56,6 +71,7 @@ TAMIL_MARKERS = {"enna", "pannunga", "varala", "irukku", "la", "unga"}
 HINDI_MARKERS = {"kya", "hai", "mein", "nahi", "hogi", "karun", "baje"}
 
 Transport = Callable[[dict[str, Any]], dict[str, Any]]
+AsyncTransport = Callable[[dict[str, Any]], Any]
 
 
 @dataclass
@@ -83,7 +99,11 @@ class PrismDecision:
         }
 
 
-def heuristic_decision(text: str, latency_ms: float = 0.4) -> PrismDecision:
+def heuristic_decision(
+    text: str,
+    latency_ms: float = 0.4,
+    complete_threshold: float = EOT_THRESHOLD,
+) -> PrismDecision:
     stripped = (text or "").strip()
     language = guess_language(stripped)
     if not stripped:
@@ -93,7 +113,9 @@ def heuristic_decision(text: str, latency_ms: float = 0.4) -> PrismDecision:
     tokens = [tok.strip(".,?!।").lower() for tok in stripped.split() if tok.strip(".,?!।")]
     interrupt = 0.86 if any(tok in {"ruko", "stop", "wait", "bas", "chup"} for tok in tokens[:3]) else 0.04
 
-    if stripped.endswith(COMPLETE_ENDINGS):
+    if stripped.endswith(("...", "…")):
+        score = 0.18
+    elif stripped.endswith(COMPLETE_ENDINGS):
         score = 0.93
     elif stripped.endswith(",") or (tokens and tokens[-1] in INCOMPLETE_TAILS):
         score = 0.18
@@ -111,7 +133,7 @@ def heuristic_decision(text: str, latency_ms: float = 0.4) -> PrismDecision:
         end_of_turn=score,
         language=language,
         interrupt=interrupt,
-        complete=score >= 0.62,
+        complete=score >= complete_threshold,
         source="heuristic",
         latency_ms=latency_ms,
     )
@@ -119,15 +141,22 @@ def heuristic_decision(text: str, latency_ms: float = 0.4) -> PrismDecision:
 
 def guess_language(text: str) -> str:
     tokens = {tok.strip(".,?!।").lower() for tok in text.split()}
-    tamil = len(tokens & TAMIL_MARKERS)
-    hindi = len(tokens & HINDI_MARKERS)
+    scores: dict[str, int] = {}
+    for item in LANGUAGES:
+        scores[item["code"]] = len(tokens & set(item["markers"]))
+    best_code = max(scores, key=scores.get)
+    if scores[best_code] >= 1:
+        # Keep Day-2 labels for Hindi/Tamil so existing tests stay stable.
+        if best_code == "ta-IN":
+            return "tamil"
+        if best_code == "hi-IN":
+            latin = sum(1 for tok in tokens if tok.isascii() and tok.isalpha())
+            hindi = len(tokens & HINDI_MARKERS)
+            if hindi and latin:
+                return "hinglish"
+            return "hindi" if hindi else "hinglish"
+        return best_code
     latin = sum(1 for tok in tokens if tok.isascii() and tok.isalpha())
-    if tamil >= 1:
-        return "tamil"
-    if hindi and latin:
-        return "hinglish"
-    if hindi:
-        return "hindi"
     if latin:
         return "english"
     return "hinglish"
@@ -139,14 +168,24 @@ def reverse_criteria(criteria: dict[str, Any] | None) -> dict[str, Any] | None:
     return {key: criteria[key] for key in reversed(list(criteria.keys()))}
 
 
-def build_questions(reverse: bool = False) -> dict[str, Any]:
-    language_criteria = {
+def language_criteria() -> dict[str, str]:
+    criteria = {
         "hinglish": "Hindi mixed with English",
         "hindi": "Mostly Hindi",
         "english": "Mostly English",
         "tamil": "Tamil, possibly mixed with English",
-        "other_indic": "Another Indian language, possibly mixed with English",
     }
+    for item in LANGUAGES:
+        if item["code"] == "hi-IN":
+            continue
+        key = item["name"].lower()
+        criteria[key] = f"{item['name']}, possibly mixed with English"
+    criteria["other_indic"] = "Another Indian language, possibly mixed with English"
+    return criteria
+
+
+def build_questions(reverse: bool = False) -> dict[str, Any]:
+    lang_criteria = language_criteria()
     eot_criteria = {
         "true": "The speaker completed the thought and expects a response.",
         "false": "The speaker is still talking, pausing mid-thought, or waiting.",
@@ -156,7 +195,7 @@ def build_questions(reverse: bool = False) -> dict[str, Any]:
         "false": "The speaker is not interrupting.",
     }
     if reverse:
-        language_criteria = reverse_criteria(language_criteria) or language_criteria
+        lang_criteria = reverse_criteria(lang_criteria) or lang_criteria
         eot_criteria = reverse_criteria(eot_criteria) or eot_criteria
         interrupt_criteria = reverse_criteria(interrupt_criteria) or interrupt_criteria
     return {
@@ -168,7 +207,7 @@ def build_questions(reverse: bool = False) -> dict[str, Any]:
         "language": {
             "type": "choice",
             "instructions": "Which language mix is the speaker using?",
-            "criteria": language_criteria,
+            "criteria": lang_criteria,
         },
         "interrupt": {
             "type": "noul",
@@ -225,6 +264,16 @@ def average_parsed(first: dict[str, Any], second: dict[str, Any]) -> dict[str, A
     }
 
 
+def language_code_from_prism(label: str | None, fallback: str = "hi-IN") -> str:
+    if not label:
+        return fallback
+    if label in PRISM_LANGUAGE_TO_CODE:
+        return PRISM_LANGUAGE_TO_CODE[label]
+    if label.endswith("-IN"):
+        return label
+    return fallback
+
+
 class PrismEndOfTurn:
     def __init__(
         self,
@@ -232,8 +281,10 @@ class PrismEndOfTurn:
         dry_run: bool = False,
         debias: bool = False,
         timeout_s: float = 8.0,
-        complete_threshold: float = 0.62,
+        complete_threshold: float = EOT_THRESHOLD,
         transport: Transport | None = None,
+        async_transport: AsyncTransport | None = None,
+        mock_latency_ms: float | None = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
         self.dry_run = dry_run or not self.api_key
@@ -241,12 +292,15 @@ class PrismEndOfTurn:
         self.timeout_s = timeout_s
         self.complete_threshold = complete_threshold
         self.transport = transport
+        self.async_transport = async_transport
+        self.mock_latency_ms = mock_latency_ms
 
     def score(self, text: str) -> PrismDecision:
         started = time.perf_counter()
         if self.dry_run and self.transport is None:
-            decision = heuristic_decision(text)
-            decision.latency_ms = (time.perf_counter() - started) * 1000.0
+            decision = heuristic_decision(text, complete_threshold=self.complete_threshold)
+            elapsed = (time.perf_counter() - started) * 1000.0
+            decision.latency_ms = self.mock_latency_ms if self.mock_latency_ms is not None else elapsed
             return decision
 
         try:
@@ -258,31 +312,81 @@ class PrismEndOfTurn:
                 parsed = average_parsed(parsed, parse_prism_payload(second))
                 debiased = True
             latency_ms = (time.perf_counter() - started) * 1000.0
-            if parsed["end_of_turn"] is None:
-                fallback = heuristic_decision(text, latency_ms=latency_ms)
-                fallback.error = "prism response missing end_of_turn"
-                fallback.source = "heuristic-fallback"
-                return fallback
-            language = parsed["language"] or guess_language(text)
-            interrupt = 0.0 if parsed["interrupt"] is None else float(parsed["interrupt"])
-            eot = float(parsed["end_of_turn"])
-            return PrismDecision(
-                end_of_turn=eot,
-                language=str(language),
-                interrupt=interrupt,
-                complete=eot >= self.complete_threshold,
-                source="prism-debiased" if debiased else "prism",
-                latency_ms=latency_ms,
-                debiased=debiased,
-                raw=parsed,
-            )
+            return self._decision_from_parsed(text, parsed, latency_ms, debiased)
         except Exception as exc:  # noqa: BLE001 - gate must not crash the turn
             latency_ms = (time.perf_counter() - started) * 1000.0
             log.warning("prism unavailable, using heuristic: %s", exc)
-            fallback = heuristic_decision(text, latency_ms=latency_ms)
+            fallback = heuristic_decision(
+                text, latency_ms=latency_ms, complete_threshold=self.complete_threshold
+            )
             fallback.error = str(exc)
             fallback.source = "heuristic-fallback"
             return fallback
+
+    async def score_async(self, text: str) -> PrismDecision:
+        started = time.perf_counter()
+        if self.dry_run and self.transport is None and self.async_transport is None:
+            # Keep a short sleep so speculative LLM tokens can land in the buffer.
+            await asyncio.sleep(0.04)
+            decision = heuristic_decision(text, complete_threshold=self.complete_threshold)
+            elapsed = (time.perf_counter() - started) * 1000.0
+            decision.latency_ms = self.mock_latency_ms if self.mock_latency_ms is not None else elapsed
+            return decision
+
+        try:
+            first = await self._call_async(build_questions(reverse=False), text)
+            parsed = parse_prism_payload(first)
+            debiased = False
+            if self.debias:
+                second = await self._call_async(build_questions(reverse=True), text)
+                parsed = average_parsed(parsed, parse_prism_payload(second))
+                debiased = True
+            latency_ms = (time.perf_counter() - started) * 1000.0
+            return self._decision_from_parsed(text, parsed, latency_ms, debiased)
+        except Exception as exc:  # noqa: BLE001
+            latency_ms = (time.perf_counter() - started) * 1000.0
+            log.warning("prism unavailable, using heuristic: %s", exc)
+            fallback = heuristic_decision(
+                text, latency_ms=latency_ms, complete_threshold=self.complete_threshold
+            )
+            fallback.error = str(exc)
+            fallback.source = "heuristic-fallback"
+            return fallback
+
+    def _decision_from_parsed(
+        self,
+        text: str,
+        parsed: dict[str, Any],
+        latency_ms: float,
+        debiased: bool,
+    ) -> PrismDecision:
+        if parsed["end_of_turn"] is None:
+            fallback = heuristic_decision(
+                text, latency_ms=latency_ms, complete_threshold=self.complete_threshold
+            )
+            fallback.error = "prism response missing end_of_turn"
+            fallback.source = "heuristic-fallback"
+            return fallback
+        language = parsed["language"] or guess_language(text)
+        interrupt = 0.0 if parsed["interrupt"] is None else float(parsed["interrupt"])
+        eot = float(parsed["end_of_turn"])
+        return PrismDecision(
+            end_of_turn=eot,
+            language=str(language),
+            interrupt=interrupt,
+            complete=eot >= self.complete_threshold,
+            source="prism-debiased" if debiased else "prism",
+            latency_ms=latency_ms,
+            debiased=debiased,
+            raw=parsed,
+        )
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "api-subscription-key": self.api_key,
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
 
     def _call(self, questions: dict[str, Any], text: str) -> dict[str, Any]:
         body = {"model": PRISM_MODEL, "state": text, "questions": questions}
@@ -290,13 +394,28 @@ class PrismEndOfTurn:
             return self.transport(body)
         if not self.api_key:
             raise RuntimeError("SARVAM_API_KEY is not set")
-        headers = {
-            "api-subscription-key": self.api_key,
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
         with httpx.Client(timeout=self.timeout_s) as client:
-            response = client.post(PRISM_URL, headers=headers, json=body)
+            response = client.post(PRISM_URL, headers=self._headers(), json=body)
+        if response.status_code >= 400:
+            raise RuntimeError(f"prism HTTP {response.status_code}: {response.text[:300]}")
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise RuntimeError("prism returned non-object JSON")
+        return payload
+
+    async def _call_async(self, questions: dict[str, Any], text: str) -> dict[str, Any]:
+        body = {"model": PRISM_MODEL, "state": text, "questions": questions}
+        if self.async_transport is not None:
+            result = self.async_transport(body)
+            if asyncio.iscoroutine(result):
+                result = await result
+            return result
+        if self.transport is not None:
+            return await asyncio.to_thread(self.transport, body)
+        if not self.api_key:
+            raise RuntimeError("SARVAM_API_KEY is not set")
+        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
+            response = await client.post(PRISM_URL, headers=self._headers(), json=body)
         if response.status_code >= 400:
             raise RuntimeError(f"prism HTTP {response.status_code}: {response.text[:300]}")
         payload = response.json()

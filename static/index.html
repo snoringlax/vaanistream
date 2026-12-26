@@ -6,15 +6,17 @@
   <title>VaaniStream</title>
   <style>
     :root {
-      --bg: #f4efe4;
-      --ink: #1d1a16;
-      --muted: #5d564c;
-      --line: #cfc4b0;
-      --card: #fffaf1;
-      --naive: #c4513a;
-      --opt: #2f6f4e;
-      --accent: #d9a441;
-      --chip: #efe4cf;
+      --bg: #10141c;
+      --ink: #eef2f7;
+      --muted: #93a0b5;
+      --line: #2a3344;
+      --card: #171d29;
+      --naive: #e07a5f;
+      --v1: #7aa2d6;
+      --v2: #3ecf8e;
+      --accent: #f2c14e;
+      --chip: #222b3b;
+      --warn: #f0b429;
     }
     * { box-sizing: border-box; }
     body {
@@ -28,8 +30,9 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 16px 22px;
+      padding: 14px 20px;
       border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
     }
     h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
     .toggle {
@@ -42,27 +45,24 @@
     .toggle button {
       border: 0;
       background: transparent;
-      padding: 8px 14px;
+      padding: 8px 12px;
       cursor: pointer;
       color: var(--muted);
     }
-    .toggle button.active {
-      background: var(--ink);
-      color: #fff;
-    }
-    .badge {
-      border: 1px solid #8fbf9f;
-      background: #e5f4ea;
-      color: #215c38;
+    .toggle button.active { background: var(--ink); color: #10141c; }
+    .badge, .replay {
       border-radius: 999px;
       padding: 6px 12px;
       font-size: 13px;
     }
+    .badge { border: 1px solid #2f6f4e; background: #163526; color: #9be7c0; }
+    .replay { border: 1px solid #8a6a1f; background: #3a2e12; color: #f2c14e; }
+    .live { border: 1px solid #2f6f4e; background: #163526; color: #9be7c0; }
     main {
       display: grid;
       grid-template-columns: 1.05fr 1fr;
       gap: 16px;
-      padding: 16px 22px 24px;
+      padding: 16px 20px 24px;
     }
     section {
       background: var(--card);
@@ -72,26 +72,27 @@
     }
     h2 {
       margin: 0 0 10px;
-      font-size: 13px;
+      font-size: 12px;
       letter-spacing: 0.08em;
       color: var(--muted);
     }
     .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
     button.action {
-      border: 1px solid var(--ink);
-      background: var(--ink);
-      color: white;
+      border: 1px solid #d7deea;
+      background: #d7deea;
+      color: #10141c;
       border-radius: 8px;
       padding: 8px 12px;
       cursor: pointer;
     }
-    button.ghost {
-      background: transparent;
+    button.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+    button.danger { background: #8d2d2d; border-color: #8d2d2d; color: white; }
+    select {
+      background: var(--chip);
       color: var(--ink);
-    }
-    button.danger {
-      background: #8d2d2d;
-      border-color: #8d2d2d;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
     }
     .prompt {
       width: 100%;
@@ -101,11 +102,13 @@
       border-radius: 8px;
       padding: 8px 10px;
       cursor: pointer;
+      color: var(--ink);
     }
+    .prompt.hesitation { border-style: dashed; color: #f2c14e; }
     .transcript, .reply {
       min-height: 72px;
       white-space: pre-wrap;
-      background: #fff;
+      background: #10141c;
       border: 1px dashed var(--line);
       border-radius: 8px;
       padding: 10px;
@@ -113,20 +116,35 @@
     }
     .prism {
       margin-top: 10px;
-      border: 1px solid #9bb4d4;
-      background: #eef4fb;
+      border: 1px solid #35527a;
+      background: #152033;
       border-radius: 8px;
       padding: 10px;
       font-variant-numeric: tabular-nums;
     }
+    .gauge-wrap { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+    .gauge {
+      width: 120px; height: 120px; border-radius: 50%;
+      background: conic-gradient(var(--v2) 0deg, #2a3344 0deg);
+      display: grid; place-items: center;
+      position: relative;
+    }
+    .gauge::after {
+      content: "";
+      position: absolute;
+      inset: 12px;
+      background: var(--card);
+      border-radius: 50%;
+    }
+    .gauge span { position: relative; z-index: 1; font-variant-numeric: tabular-nums; font-size: 18px; }
     .bar-wrap { margin: 10px 0 14px; }
-    .bar-label { font-size: 13px; margin-bottom: 4px; }
+    .bar-label { font-size: 13px; margin-bottom: 4px; color: var(--muted); }
     .bar {
       display: flex;
-      height: 28px;
+      height: 26px;
       border-radius: 6px;
       overflow: hidden;
-      background: #efe8da;
+      background: #10141c;
     }
     .seg { height: 100%; }
     .seg.vad { background: #c9b48a; }
@@ -134,6 +152,7 @@
     .seg.stt { background: #6aa37a; }
     .seg.llm { background: #d9a441; }
     .seg.tts { background: #c4513a; }
+    .seg.overlap { background: repeating-linear-gradient(45deg, #3ecf8e, #3ecf8e 6px, #1f7a52 6px, #1f7a52 12px); }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: right; }
     th:first-child, td:first-child { text-align: left; }
@@ -145,18 +164,19 @@
       font-size: 12px;
       color: var(--muted);
     }
-    @media (max-width: 900px) {
-      main { grid-template-columns: 1fr; }
-    }
+    .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <header>
     <h1>VaaniStream</h1>
     <div class="toggle" id="modeToggle">
-      <button data-mode="naive" id="modeNaive">Naive REST</button>
-      <button data-mode="vaanistream" id="modeOpt" class="active">VaaniStream</button>
+      <button data-mode="naive" id="modeNaive">Naive</button>
+      <button data-mode="vaanistream_v1" id="modeV1">v1 Serial</button>
+      <button data-mode="vaanistream_v2" id="modeV2" class="active">v2 Speculative</button>
     </div>
+    <div class="replay" id="runtimeBadge">Replay/Demo</div>
     <div class="badge" id="ttfaBadge">live TTFA: —</div>
   </header>
   <main>
@@ -164,6 +184,9 @@
       <h2>LIVE CALL / MIC + TRANSCRIPT</h2>
       <div class="status" id="connStatus">connecting…</div>
       <div class="row">
+        <label>Language
+          <select id="langSelect"></select>
+        </label>
         <button class="action" id="micBtn">Start mic</button>
         <button class="action danger" id="bargeBtn">Barge-in</button>
       </div>
@@ -171,45 +194,59 @@
       <div class="transcript" id="userText">User transcript will show here.</div>
       <div class="reply" id="botText">Assistant reply will show here.</div>
       <div class="prism" id="prismBox">Prism gate: waiting for a short pause.</div>
+      <div class="note" id="runtimeNote"></div>
       <div class="events" id="eventLog"></div>
     </section>
     <section>
-      <h2>LATENCY WATERFALL (naive vs VaaniStream)</h2>
+      <h2>3-MODE WATERFALL · NAIVE vs V1 SERIAL vs V2 SPECULATIVE</h2>
+      <div class="gauge-wrap">
+        <div class="gauge" id="ttfaGauge"><span id="gaugeValue">—</span></div>
+        <div>
+          <div class="bar-label" id="gaugeCaption">TTFA gauge fills as the active mode reports first audio.</div>
+          <div class="note">v2 overlap is the striped Prism/LLM window. Hesitation presets should cancel speculation and count wasted tokens.</div>
+        </div>
+      </div>
       <div class="bar-wrap">
         <div class="bar-label" id="naiveLabel">Naive sequential: —</div>
         <div class="bar" id="naiveBar"></div>
       </div>
       <div class="bar-wrap">
-        <div class="bar-label" id="optLabel">VaaniStream: —</div>
-        <div class="bar" id="optBar"></div>
+        <div class="bar-label" id="v1Label">v1 serial Prism + clause TTS: —</div>
+        <div class="bar" id="v1Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v2Label">v2 speculative parallel: —</div>
+        <div class="bar" id="v2Bar"></div>
       </div>
       <h2>PER-STAGE NUMBERS</h2>
       <table>
         <thead>
-          <tr><th>stage</th><th>naive p50</th><th>vs p50</th><th>naive p95</th><th>vs p95</th></tr>
+          <tr><th>stage</th><th>naive p50</th><th>v1 p50</th><th>v2 p50</th><th>naive p95</th><th>v1 p95</th><th>v2 p95</th></tr>
         </thead>
         <tbody id="stageTable">
-          <tr><td colspan="5">Run a turn or the benchmark to fill this table.</td></tr>
+          <tr><td colspan="7">Run a turn or the 3-way benchmark to fill this table.</td></tr>
         </tbody>
       </table>
       <div class="row" style="margin-top:12px">
-        <button class="action ghost" id="benchBtn">Run comparison bench</button>
+        <button class="action ghost" id="benchBtn">Run 3-way bench</button>
         <button class="action ghost" id="exportBtn">Export JSON</button>
       </div>
     </section>
   </main>
   <script>
     const state = {
-      mode: "vaanistream",
+      mode: "vaanistream_v2",
+      language: "hi-IN",
       ws: null,
       micOn: false,
       audioCtx: null,
       processor: null,
       source: null,
       stream: null,
-      lastTelemetry: { naive: null, vaanistream: null },
+      lastTelemetry: { naive: null, vaanistream_v1: null, vaanistream_v2: null },
       lastBench: null,
       playback: null,
+      replay: true,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -241,8 +278,37 @@
     function setMode(mode) {
       state.mode = mode;
       $("modeNaive").classList.toggle("active", mode === "naive");
-      $("modeOpt").classList.toggle("active", mode === "vaanistream");
+      $("modeV1").classList.toggle("active", mode === "vaanistream_v1");
+      $("modeV2").classList.toggle("active", mode === "vaanistream_v2");
       send({ type: "set_mode", mode });
+    }
+
+    function fillLanguages(languages) {
+      const sel = $("langSelect");
+      sel.innerHTML = "";
+      for (const lang of languages || []) {
+        const opt = document.createElement("option");
+        opt.value = lang.code;
+        opt.textContent = `${lang.name} · ${lang.mix} (${lang.code})`;
+        sel.appendChild(opt);
+      }
+      sel.value = state.language;
+    }
+
+    function fillPrompts(prompts) {
+      const row = $("promptRow");
+      row.innerHTML = "";
+      for (const prompt of prompts || []) {
+        const btn = document.createElement("button");
+        btn.className = "prompt" + (prompt.eot ? "" : " hesitation");
+        btn.textContent = (prompt.eot ? "EOT · " : "Hesitation · ") + prompt.text;
+        btn.onclick = () => {
+          $("userText").textContent = prompt.text;
+          $("botText").textContent = "";
+          send({ type: "test_turn", id: prompt.id });
+        };
+        row.appendChild(btn);
+      }
     }
 
     function renderBar(el, tel, maxMs) {
@@ -250,14 +316,15 @@
       if (!tel) return;
       const stages = [
         ["vad", tel.vad_ms],
-        ["prism", tel.prism_ms],
         ["stt", tel.stt_ms],
+        ["prism", tel.prism_ms],
         ["llm", tel.llm_ttft_ms],
         ["tts", tel.tts_ttfb_ms],
       ];
       for (const [name, value] of stages) {
         const seg = document.createElement("div");
-        seg.className = `seg ${name}`;
+        const overlap = name === "prism" && tel.mode === "vaanistream_v2";
+        seg.className = `seg ${overlap ? "overlap" : name}`;
         const width = Math.max(2, ((value || 0) / maxMs) * 100);
         seg.style.width = `${width}%`;
         seg.title = `${name}: ${value ?? "n/a"} ms`;
@@ -265,26 +332,41 @@
       }
     }
 
+    function setGauge(ttfa, mode) {
+      if (ttfa == null) return;
+      const max = 6000;
+      const pct = Math.max(0, Math.min(1, 1 - (Number(ttfa) / max)));
+      const deg = Math.round(pct * 360);
+      $("ttfaGauge").style.background = `conic-gradient(#3ecf8e ${deg}deg, #2a3344 0deg)`;
+      $("gaugeValue").textContent = `${Number(ttfa).toFixed(0)} ms`;
+      $("gaugeCaption").textContent = `Active TTFA ${Number(ttfa).toFixed(1)} ms (${mode || state.mode})`;
+    }
+
     function renderTelemetry(tel) {
-      state.lastTelemetry[tel.mode] = tel;
+      const mode = tel.mode === "vaanistream" ? "vaanistream_v1" : tel.mode;
+      state.lastTelemetry[mode] = tel;
       const naive = state.lastTelemetry.naive;
-      const opt = state.lastTelemetry.vaanistream;
-      const maxMs = Math.max(
-        400,
-        naive?.ttfa_ms || 0,
-        opt?.ttfa_ms || 0,
-        1800
-      );
-      $("naiveLabel").textContent = naive
-        ? `Naive sequential: ${naive.ttfa_ms?.toFixed?.(1) ?? naive.ttfa_ms} ms TTFA`
-        : "Naive sequential: —";
-      $("optLabel").textContent = opt
-        ? `VaaniStream: ${opt.ttfa_ms?.toFixed?.(1) ?? opt.ttfa_ms} ms TTFA`
-        : "VaaniStream: —";
+      const v1 = state.lastTelemetry.vaanistream_v1;
+      const v2 = state.lastTelemetry.vaanistream_v2;
+      const maxMs = Math.max(400, naive?.ttfa_ms || 0, v1?.ttfa_ms || 0, v2?.ttfa_ms || 0, 5200);
+      $("naiveLabel").textContent = naive ? `Naive sequential: ${Number(naive.ttfa_ms).toFixed(1)} ms TTFA` : "Naive sequential: —";
+      $("v1Label").textContent = v1 ? `v1 serial Prism + clause TTS: ${Number(v1.ttfa_ms).toFixed(1)} ms TTFA` : "v1 serial Prism + clause TTS: —";
+      $("v2Label").textContent = v2
+        ? `v2 speculative parallel: ${v2.ttfa_ms == null ? "cancelled" : Number(v2.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v2.prism_overlap_ms ? ` · overlap ${Number(v2.prism_overlap_ms).toFixed(0)} ms` : "") +
+          (v2.speculative_cancels ? ` · wasted tokens ${v2.wasted_tokens}` : "")
+        : "v2 speculative parallel: —";
       renderBar($("naiveBar"), naive, maxMs);
-      renderBar($("optBar"), opt, maxMs);
+      renderBar($("v1Bar"), v1, maxMs);
+      renderBar($("v2Bar"), v2, maxMs);
       if (tel.ttfa_ms != null) {
-        $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${tel.mode})`;
+        $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${mode})`;
+        setGauge(tel.ttfa_ms, mode);
+      } else if (tel.speculative_cancels) {
+        $("ttfaBadge").textContent = `speculative cancel · wasted ${tel.wasted_tokens} tokens`;
+        $("gaugeValue").textContent = "cancel";
+        $("ttfaGauge").style.background = "conic-gradient(#f2c14e 360deg, #2a3344 0deg)";
+        $("gaugeCaption").textContent = `Speculative cancel · wasted ${tel.wasted_tokens} tokens`;
       }
       if (tel.transcript) $("userText").textContent = tel.transcript;
       if (tel.reply) $("botText").textContent = tel.reply;
@@ -292,33 +374,25 @@
 
     function renderBench(payload) {
       state.lastBench = payload;
-      const rows = ["vad_ms", "prism_ms", "stt_ms", "llm_ttft_ms", "tts_ttfb_ms", "ttfa_ms"];
+      const rows = ["vad_ms", "prism_ms", "prism_overlap_ms", "stt_ms", "llm_ttft_ms", "tts_ttfb_ms", "ttfa_ms"];
       const body = $("stageTable");
       body.innerHTML = "";
       for (const key of rows) {
         const n = payload.naive.summary[key];
-        const v = payload.vaanistream.summary[key];
+        const v1 = payload.vaanistream_v1.summary[key];
+        const v2 = payload.vaanistream_v2.summary[key];
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v.p95)}</td>`;
+        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v1.p50)}</td><td>${fmt(v2.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v1.p95)}</td><td>${fmt(v2.p95)}</td>`;
         body.appendChild(tr);
       }
-      const naiveTurn = payload.naive.turns[0];
-      const optTurn = payload.vaanistream.turns[0];
-      if (naiveTurn) {
-        state.lastTelemetry.naive = naiveTurn;
-      }
-      if (optTurn) {
-        state.lastTelemetry.vaanistream = optTurn;
-      }
-      const maxMs = Math.max(400, naiveTurn?.ttfa_ms || 0, optTurn?.ttfa_ms || 0, 1800);
-      $("naiveLabel").textContent = naiveTurn
-        ? `Naive sequential: ${Number(naiveTurn.ttfa_ms).toFixed(1)} ms TTFA`
-        : "Naive sequential: —";
-      $("optLabel").textContent = optTurn
-        ? `VaaniStream: ${Number(optTurn.ttfa_ms).toFixed(1)} ms TTFA`
-        : "VaaniStream: —";
-      renderBar($("naiveBar"), naiveTurn, maxMs);
-      renderBar($("optBar"), optTurn, maxMs);
+      const naiveTurn = (payload.naive.turns || []).find((t) => t.kind !== "hesitation");
+      const v1Turn = (payload.vaanistream_v1.turns || []).find((t) => t.kind !== "hesitation");
+      const v2Turn = (payload.vaanistream_v2.turns || []).find((t) => t.kind !== "hesitation");
+      if (naiveTurn) state.lastTelemetry.naive = naiveTurn;
+      if (v1Turn) state.lastTelemetry.vaanistream_v1 = v1Turn;
+      if (v2Turn) state.lastTelemetry.vaanistream_v2 = v2Turn;
+      if (v2Turn) renderTelemetry(v2Turn);
+      logEvent(`bench v2 cancel_rate=${payload.vaanistream_v2.summary.speculative_cancel_rate} wasted=${payload.vaanistream_v2.summary.wasted_tokens}`);
     }
 
     function fmt(value) {
@@ -346,22 +420,20 @@
 
     function onEvent(msg) {
       if (msg.type === "hello") {
-        $("connStatus").textContent = msg.dry_run
-          ? "connected · dry-run (no API key needed)"
+        state.replay = !!msg.replay;
+        $("runtimeBadge").textContent = msg.replay ? "Replay/Demo — not live Sarvam" : "Live Sarvam APIs";
+        $("runtimeBadge").className = msg.replay ? "replay" : "badge live";
+        $("connStatus").textContent = msg.replay
+          ? "connected · Replay/Demo mode (no SARVAM_API_KEY)"
           : "connected · live Sarvam APIs";
-        const row = $("promptRow");
-        row.innerHTML = "";
-        for (const prompt of msg.prompts || []) {
-          const btn = document.createElement("button");
-          btn.className = "prompt";
-          btn.textContent = prompt.text;
-          btn.onclick = () => {
-            $("userText").textContent = prompt.text;
-            $("botText").textContent = "";
-            send({ type: "test_turn", id: prompt.id });
-          };
-          row.appendChild(btn);
-        }
+        $("runtimeNote").textContent = msg.note || "";
+        fillLanguages(msg.languages);
+        fillPrompts(msg.prompts);
+        return;
+      }
+      if (msg.type === "language") {
+        state.language = msg.language;
+        fillPrompts(msg.prompts);
         return;
       }
       if (msg.type === "vad") {
@@ -370,7 +442,29 @@
       }
       if (msg.type === "prism") {
         $("prismBox").textContent =
-          `Prism gate: end_of_turn=${msg.end_of_turn}  lang=${msg.language}  interrupt=${msg.interrupt}  ${msg.latency_ms} ms  source=${msg.source}`;
+          `Prism gate: end_of_turn=${msg.end_of_turn}  lang=${msg.language}  interrupt=${msg.interrupt}  ${msg.latency_ms} ms  source=${msg.source}  complete=${msg.complete}`;
+        return;
+      }
+      if (msg.type === "speculative_start") {
+        logEvent("v2: Prism + speculative LLM prefill started together");
+        $("botText").textContent = "";
+        return;
+      }
+      if (msg.type === "llm_token_buffered") {
+        logEvent(`buffered token ${msg.n}: ${msg.text}`);
+        return;
+      }
+      if (msg.type === "speculative_confirm") {
+        logEvent(`Prism confirmed EOT, flushing ${msg.buffered_tokens} buffered tokens`);
+        return;
+      }
+      if (msg.type === "speculative_cancel") {
+        $("botText").textContent = "(speculation cancelled — mid-utterance hesitation)";
+        logEvent(`speculative cancel, wasted_tokens=${msg.wasted_tokens}`);
+        return;
+      }
+      if (msg.type === "eot_reject") {
+        $("botText").textContent = "(Prism rejected EOT — waiting for the rest of the turn)";
         return;
       }
       if (msg.type === "transcript") {
@@ -392,7 +486,7 @@
       }
       if (msg.type === "telemetry") {
         renderTelemetry(msg);
-        logEvent(`telemetry ${msg.mode} ttfa=${msg.ttfa_ms}`);
+        logEvent(`telemetry ${msg.mode} ttfa=${msg.ttfa_ms} overlap=${msg.prism_overlap_ms}`);
         return;
       }
       if (msg.type === "barge_in" || msg.type === "cancelled") {
@@ -414,9 +508,7 @@
       const ratio = inputRate / 16000;
       const outLen = Math.floor(float32.length / ratio);
       const out = new Float32Array(outLen);
-      for (let i = 0; i < outLen; i++) {
-        out[i] = float32[Math.floor(i * ratio)];
-      }
+      for (let i = 0; i < outLen; i++) out[i] = float32[Math.floor(i * ratio)];
       return out;
     }
 
@@ -470,13 +562,18 @@
     }
 
     $("modeNaive").onclick = () => setMode("naive");
-    $("modeOpt").onclick = () => setMode("vaanistream");
+    $("modeV1").onclick = () => setMode("vaanistream_v1");
+    $("modeV2").onclick = () => setMode("vaanistream_v2");
+    $("langSelect").onchange = (ev) => {
+      state.language = ev.target.value;
+      send({ type: "set_language", language: state.language });
+    };
     $("micBtn").onclick = () => (state.micOn ? stopMic() : startMic().catch((err) => logEvent(String(err))));
     $("bargeBtn").onclick = () => {
       if (state.playback) state.playback.pause();
       send({ type: "barge_in" });
     };
-    $("benchBtn").onclick = () => send({ type: "run_benchmark" });
+    $("benchBtn").onclick = () => send({ type: "run_benchmark", language: null });
     $("exportBtn").onclick = async () => {
       const payload = state.lastBench || state.lastTelemetry;
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });

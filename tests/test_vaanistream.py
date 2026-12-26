@@ -1,4 +1,4 @@
-"""Day-2 tests for VAD, clause chunking, Prism fallback, and dry-run bench."""
+"""Day-3 tests for speculative v2, 10 languages, mock bench, and FastAPI routes."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from vaanistream.audio import silence_pcm, speech_pause_pcm, tone_pcm
 from vaanistream.chunker import ClauseChunker, split_clauses
+from vaanistream.languages import language_codes
 from vaanistream.pipeline import PipelineMode, VoicePipeline
 from vaanistream.prism_eot import (
     PrismEndOfTurn,
@@ -19,6 +20,7 @@ from vaanistream.prism_eot import (
     heuristic_decision,
     parse_prism_payload,
 )
+from vaanistream.prompts import PROMPTS, hesitation_prompts, languages_covered, prompt_by_id
 from vaanistream.vad import LocalVad, VadEventType
 
 
@@ -91,6 +93,8 @@ def test_prism_heuristic_complete_vs_mid_thought() -> None:
     assert mid.complete is False
     tamil = heuristic_decision("En order status enna? Tracking ID SMS la varala.")
     assert tamil.language == "tamil"
+    hesitant = heuristic_decision("Bhai Redis aur Memcached mein, matlab...")
+    assert hesitant.complete is False
 
 
 def test_prism_debias_averages_reversed_option_order() -> None:
@@ -100,7 +104,6 @@ def test_prism_debias_averages_reversed_option_order() -> None:
         calls.append(body)
         language = body["questions"]["language"]["criteria"]
         first_key = next(iter(language))
-        # Simulate residual order bias: the first option gets a bump.
         if first_key == "hinglish":
             hinglish, hindi = 0.70, 0.20
             eot = 0.80
@@ -167,52 +170,150 @@ def test_prism_parse_and_average_helpers() -> None:
     assert list(questions["end_of_turn"]["criteria"])[0] == "false"
 
 
+def test_ten_languages_have_eot_and_hesitation_presets() -> None:
+    codes = language_codes()
+    assert codes == [
+        "hi-IN",
+        "ta-IN",
+        "te-IN",
+        "kn-IN",
+        "bn-IN",
+        "mr-IN",
+        "gu-IN",
+        "ml-IN",
+        "pa-IN",
+        "od-IN",
+    ]
+    assert languages_covered() == codes
+    for code in codes:
+        lang_prompts = [prompt for prompt in PROMPTS if prompt["language"] == code]
+        assert any(prompt.get("eot") for prompt in lang_prompts), code
+        assert any(not prompt.get("eot") for prompt in lang_prompts), code
+        for prompt in lang_prompts:
+            decision = heuristic_decision(prompt["text"])
+            if prompt.get("eot"):
+                assert decision.complete is True, prompt["id"]
+            else:
+                assert decision.complete is False, prompt["id"]
+
+
+def test_legacy_prompt_ids_still_resolve() -> None:
+    prompt = prompt_by_id("hinglish-redis")
+    assert prompt["language"] == "hi-IN"
+    tamil = prompt_by_id("tamil-mix-support")
+    assert tamil["language"] == "ta-IN"
+
+
 @pytest.mark.asyncio
-async def test_dry_run_pipeline_emits_clauses_and_telemetry() -> None:
+async def test_v1_pipeline_emits_clauses_and_telemetry() -> None:
     pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM)
     events: list[dict] = []
 
     async def on_event(event: dict) -> None:
         events.append(event)
 
-    from vaanistream.prompts import PROMPTS
-
-    telemetry = await pipeline.run_prompt_turn(PROMPTS[0], on_event=on_event)
+    telemetry = await pipeline.run_prompt_turn(prompt_by_id("hinglish-redis"), on_event=on_event)
     assert telemetry.dry_run is True
+    assert telemetry.mode == "vaanistream_v1"
     assert telemetry.ttfa_ms is not None
-    assert telemetry.ttfa_ms < 600
+    assert telemetry.ttfa_ms > 3000
     assert telemetry.clauses
+    assert telemetry.prism_overlap_ms == 0
     assert any(event["type"] == "prism" for event in events)
     assert any(event["type"] == "clause" for event in events)
 
 
 @pytest.mark.asyncio
+async def test_speculative_eot_confirm_flushes_buffer() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V2)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"), on_event=on_event)
+    assert telemetry.eot_confirmed is True
+    assert telemetry.speculative is True
+    assert telemetry.speculative_cancels == 0
+    assert telemetry.wasted_tokens == 0
+    assert telemetry.reply
+    assert telemetry.clauses
+    assert telemetry.prism_overlap_ms and telemetry.prism_overlap_ms > 0
+    assert telemetry.ttfa_ms is not None
+    v1 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V1)
+    v1_tel = await v1.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"))
+    assert telemetry.ttfa_ms < v1_tel.ttfa_ms
+    assert any(event["type"] == "speculative_confirm" for event in events)
+    assert any(event["type"] == "llm_token_buffered" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_speculative_eot_abort_cancels_and_counts_waste() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V2)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    prompt = hesitation_prompts("hi-IN")[0]
+    telemetry = await pipeline.run_prompt_turn(prompt, on_event=on_event)
+    assert telemetry.eot_confirmed is False
+    assert telemetry.speculative_cancels == 1
+    assert telemetry.wasted_tokens >= 1
+    assert telemetry.cancelled is True
+    assert telemetry.reply is None
+    assert any(event["type"] == "speculative_cancel" for event in events)
+    cancel = next(event for event in events if event["type"] == "speculative_cancel")
+    assert cancel["wasted_tokens"] == telemetry.wasted_tokens
+
+
+@pytest.mark.asyncio
+async def test_all_ten_languages_run_in_v2_mock() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V2)
+    for code in language_codes():
+        eot = next(prompt for prompt in PROMPTS if prompt["language"] == code and prompt.get("eot"))
+        hesitation = next(prompt for prompt in PROMPTS if prompt["language"] == code and not prompt.get("eot"))
+        confirmed = await pipeline.run_prompt_turn(eot)
+        assert confirmed.language == code
+        assert confirmed.eot_confirmed is True
+        assert confirmed.ttfa_ms is not None
+        aborted = await pipeline.run_prompt_turn(hesitation)
+        assert aborted.eot_confirmed is False
+        assert aborted.speculative_cancels == 1
+        assert aborted.wasted_tokens >= 1
+
+
+@pytest.mark.asyncio
 async def test_barge_in_sets_cancellation_latency() -> None:
-    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM)
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V2)
     elapsed = await pipeline.barge_in()
     assert elapsed >= 0.0
     assert pipeline.last_barge_in_ms == elapsed
 
 
-def test_dry_run_benchmark_writes_compare_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / "results").mkdir()
     from benchmark_compare import main
 
-    rc = main(["--dry-run"])
+    rc = main(["--mock"])
     assert rc == 0
     payload = json.loads((tmp_path / "results" / "compare.json").read_text())
-    assert payload["mode"] == "dry-run"
-    assert payload["naive"]["summary"]["ttfa_ms"]["p50"] is not None
-    assert payload["vaanistream"]["summary"]["ttfa_ms"]["p50"] is not None
-    assert (
-        payload["vaanistream"]["summary"]["ttfa_ms"]["p50"]
-        < payload["naive"]["summary"]["ttfa_ms"]["p50"]
-    )
-    assert payload["naive"]["summary"]["ttfa_ms"]["p99"] is not None
+    assert payload["mode"] == "mock"
+    naive = payload["naive"]["summary"]["ttfa_ms"]["p50"]
+    v1 = payload["vaanistream_v1"]["summary"]["ttfa_ms"]["p50"]
+    v2 = payload["vaanistream_v2"]["summary"]["ttfa_ms"]["p50"]
+    assert naive is not None and v1 is not None and v2 is not None
+    assert v2 < v1 < naive
+    assert payload["vaanistream_v2"]["summary"]["prism_overlap_ms"]["p50"] > 0
+    assert payload["vaanistream_v2"]["summary"]["speculative_cancels"] >= 10
+    assert payload["vaanistream_v2"]["summary"]["wasted_tokens"] >= 10
+    assert payload["naive"]["summary"]["tts_ttfb_ms"]["p50"] > 3000
+    assert payload["vaanistream_v1"]["summary"]["prism_ms"]["p50"] > 1200
+    assert set(payload["vaanistream_v2"]["summary"]["by_language"]) == set(language_codes())
 
 
-def test_health_endpoint() -> None:
+def test_health_and_demo_routes() -> None:
     from server import app
 
     client = TestClient(app)
@@ -220,6 +321,25 @@ def test_health_endpoint() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
+    assert body["version"] == "0.3.0"
+    assert "hi-IN" in body["languages"]
+    assert "od-IN" in body["languages"]
+    assert body["replay"] is True
     index = client.get("/")
     assert index.status_code == 200
     assert "VaaniStream" in index.text
+    assert "v2 Speculative" in index.text
+    langs = client.get("/api/languages")
+    assert langs.status_code == 200
+    assert len(langs.json()["languages"]) == 10
+    prompts = client.get("/api/prompts", params={"language": "ta-IN"})
+    assert prompts.status_code == 200
+    assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
+    runtime = client.get("/api/runtime")
+    assert runtime.json()["replay"] is True
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v2"})
+    assert demo.status_code == 200
+    demo_body = demo.json()
+    assert demo_body["replay"] is True
+    assert demo_body["telemetry"]["language"] == "kn-IN"
+    assert demo_body["telemetry"]["eot_confirmed"] is True

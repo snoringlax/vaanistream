@@ -23,7 +23,10 @@ class TurnTelemetry:
     ttfa_ms: float | None = None
     total_ms: float | None = None
     barge_in_ms: float | None = None
+    prism_overlap_ms: float | None = None
     prompt_id: str | None = None
+    language: str | None = None
+    kind: str | None = None
     transcript: str | None = None
     reply: str | None = None
     clauses: list[str] = field(default_factory=list)
@@ -31,6 +34,11 @@ class TurnTelemetry:
     errors: list[str] = field(default_factory=list)
     dry_run: bool = False
     cancelled: bool = False
+    eot_confirmed: bool | None = None
+    speculative: bool = False
+    speculative_cancels: int = 0
+    wasted_tokens: int = 0
+    buffered_tokens: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -43,6 +51,7 @@ class TurnTelemetry:
             "ttfa_ms",
             "total_ms",
             "barge_in_ms",
+            "prism_overlap_ms",
         ):
             payload[key] = _round(payload[key])
         return payload
@@ -57,4 +66,5 @@ STAGE_KEYS = (
     "ttfa_ms",
     "total_ms",
     "barge_in_ms",
+    "prism_overlap_ms",
 )

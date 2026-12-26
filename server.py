@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local FastAPI server for the VaaniStream latency comparison UI."""
+"""FastAPI server for the VaaniStream 3-mode latency demo."""
 
 from __future__ import annotations
 
@@ -19,8 +19,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from vaanistream.audio import as_int16
+from vaanistream.languages import public_languages
 from vaanistream.pipeline import PipelineMode, VoicePipeline
-from vaanistream.prompts import PROMPTS, prompt_by_id
+from vaanistream.prompts import PROMPTS, prompt_by_id, prompts_for_language, public_prompt
 
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
@@ -29,7 +30,7 @@ RESULTS_PATH = ROOT / "results" / "compare.json"
 load_dotenv()
 log = logging.getLogger("vaanistream.server")
 
-app = FastAPI(title="VaaniStream", version="0.2.0")
+app = FastAPI(title="VaaniStream", version="0.3.0")
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -38,11 +39,15 @@ def api_key() -> str:
     return os.getenv("SARVAM_API_KEY", "").strip()
 
 
-def dry_run_default() -> bool:
+def replay_default() -> bool:
     flag = os.getenv("VAANISTREAM_DRY_RUN", "").strip().lower()
     if flag in {"1", "true", "yes"}:
         return True
     return not api_key()
+
+
+def runtime_label() -> str:
+    return "replay" if replay_default() else "live"
 
 
 @app.get("/")
@@ -57,43 +62,86 @@ async def favicon() -> Response:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
+    replay = replay_default()
     return {
         "ok": True,
         "service": "vaanistream",
-        "dry_run": dry_run_default(),
+        "version": "0.3.0",
+        "dry_run": replay,
+        "replay": replay,
+        "runtime": runtime_label(),
         "has_api_key": bool(api_key()),
+        "modes": ["naive", "vaanistream_v1", "vaanistream_v2"],
+        "languages": [item["code"] for item in public_languages()],
     }
 
 
+@app.get("/api/languages")
+async def languages() -> dict[str, Any]:
+    return {"languages": public_languages()}
+
+
 @app.get("/api/prompts")
-async def prompts() -> dict[str, Any]:
+async def prompts(language: str | None = None) -> dict[str, Any]:
+    items = prompts_for_language(language) if language else PROMPTS
+    return {"prompts": [public_prompt(item) for item in items]}
+
+
+@app.get("/api/runtime")
+async def runtime() -> dict[str, Any]:
+    replay = replay_default()
     return {
-        "prompts": [
-            {"id": item["id"], "text": item["text"], "language": item["language"]}
-            for item in PROMPTS
-        ]
+        "runtime": runtime_label(),
+        "replay": replay,
+        "live": not replay,
+        "has_api_key": bool(api_key()),
+        "note": (
+            "Replay/Demo mode: SARVAM_API_KEY is not set. Waterfall numbers are "
+            "simulated from the Day-2 live public-API bench. Set SARVAM_API_KEY "
+            "to switch to live Sarvam APIs."
+            if replay
+            else "Live Sarvam APIs: sarvam-prism, sarvam-105b, bulbul:v4-flash, saaras:v4."
+        ),
     }
 
 
 @app.api_route("/api/benchmark", methods=["GET", "POST"])
-async def benchmark() -> JSONResponse:
+async def benchmark(language: str | None = None) -> JSONResponse:
     from benchmark_compare import run_compare
 
     payload = await run_compare(
-        dry_run=dry_run_default(),
+        dry_run=replay_default(),
         debias=False,
         api_key=api_key(),
+        language=language,
     )
     RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     return JSONResponse(payload)
 
 
+@app.get("/api/demo")
+async def demo(language: str | None = None, mode: str = "vaanistream_v2") -> JSONResponse:
+    pipeline = VoicePipeline(api_key=api_key(), dry_run=replay_default(), mode=mode)
+    items = prompts_for_language(language) if language else PROMPTS[:2]
+    prompt = next((item for item in items if item.get("eot")), items[0])
+    telemetry = await pipeline.run_prompt_turn(prompt)
+    return JSONResponse(
+        {
+            "runtime": runtime_label(),
+            "replay": replay_default(),
+            "prompt": public_prompt(prompt),
+            "telemetry": telemetry.to_dict(),
+        }
+    )
+
+
 class VoiceSession:
     def __init__(self, websocket: WebSocket) -> None:
         self.ws = websocket
-        self.mode = PipelineMode.VAANISTREAM
-        self.dry_run = dry_run_default()
+        self.mode = PipelineMode.VAANISTREAM_V2
+        self.language = "hi-IN"
+        self.dry_run = replay_default()
         self.pipeline = VoicePipeline(
             api_key=api_key(), dry_run=self.dry_run, mode=self.mode
         )
@@ -107,9 +155,19 @@ class VoiceSession:
     async def handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
         if kind == "set_mode":
-            self.mode = PipelineMode(message.get("mode") or "vaanistream")
+            self.mode = PipelineMode.parse(message.get("mode") or "vaanistream_v2")
             self.pipeline.set_mode(self.mode)
-            await self.send({"type": "mode", "mode": self.mode.value})
+            await self.send({"type": "mode", "mode": self.pipeline._canonical_mode()})
+            return
+        if kind == "set_language":
+            self.language = str(message.get("language") or "hi-IN")
+            await self.send(
+                {
+                    "type": "language",
+                    "language": self.language,
+                    "prompts": [public_prompt(item) for item in prompts_for_language(self.language)],
+                }
+            )
             return
         if kind == "start_mic":
             self.pcm_chunks = []
@@ -138,7 +196,9 @@ class VoiceSession:
         if kind == "run_benchmark":
             from benchmark_compare import run_compare
 
-            payload = await run_compare(self.dry_run, False, api_key())
+            payload = await run_compare(
+                self.dry_run, False, api_key(), language=message.get("language")
+            )
             await self.send({"type": "benchmark", **payload})
             return
         await self.send({"type": "error", "message": f"unknown message type: {kind}"})
@@ -186,10 +246,16 @@ class VoiceSession:
         async def on_event(event: dict[str, Any]) -> None:
             await self.send(event)
 
+        hint = None
+        if self.dry_run:
+            matches = prompts_for_language(self.language)
+            hint = matches[0]["text"] if matches else "Mic turn"
         await self.pipeline.run_turn(
             pcm=pcm,
             skip_stt=self.dry_run,
-            transcript_hint="Mic turn" if self.dry_run else None,
+            transcript_hint=hint,
+            language=self.language,
+            tts_language=self.language,
             on_event=on_event,
         )
 
@@ -208,15 +274,22 @@ class VoiceSession:
 async def ws_voice(websocket: WebSocket) -> None:
     await websocket.accept()
     session = VoiceSession(websocket)
+    replay = session.dry_run
     await session.send(
         {
             "type": "hello",
-            "mode": session.mode.value,
-            "dry_run": session.dry_run,
-            "prompts": [
-                {"id": item["id"], "text": item["text"], "language": item["language"]}
-                for item in PROMPTS
-            ],
+            "mode": session.pipeline._canonical_mode(),
+            "dry_run": replay,
+            "replay": replay,
+            "runtime": "replay" if replay else "live",
+            "language": session.language,
+            "languages": public_languages(),
+            "prompts": [public_prompt(item) for item in prompts_for_language(session.language)],
+            "note": (
+                "Replay/Demo mode — not live Sarvam audio. Numbers follow the Day-2 public API bench."
+                if replay
+                else "Live Sarvam APIs"
+            ),
         }
     )
     try:
@@ -241,13 +314,13 @@ async def ws_voice(websocket: WebSocket) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the VaaniStream local UI server.")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser = argparse.ArgumentParser(description="Run the VaaniStream demo server.")
+    parser.add_argument("--host", default=os.getenv("HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")))
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Force dry-run even if SARVAM_API_KEY is set.",
+        help="Force replay/demo even if SARVAM_API_KEY is set.",
     )
     return parser.parse_args()
 
