@@ -8,9 +8,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
+      # This repository uses SHA-256 object IDs. actions/checkout initializes a
+      # SHA-1 repo on the runner, then fetch fails with a hash-algorithm mismatch.
+      - name: Check out SHA-256 repository
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags --depth=1 origin "${{ github.sha }}"
+          git checkout --force FETCH_HEAD
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
