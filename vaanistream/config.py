@@ -102,6 +102,13 @@ MOCK_LIVE = {
         "llm_ttft_ms": 718.3,
         "tts_ttfb_ms": 1298.8,
     },
+    "vaanistream_v3": {
+        "vad_ms": 180.0,
+        "prism_ms": 1315.2,
+        "stt_ms": 410.0,
+        "llm_ttft_ms": 718.3,
+        "tts_ttfb_ms": 1298.8,
+    },
     "prism_p95_ms": 1466.3,
 }
 
@@ -114,11 +121,14 @@ MODE_ALIASES = {
     "vaanistream_v2": "vaanistream_v2",
     "v2": "vaanistream_v2",
     "speculative": "vaanistream_v2",
+    "vaanistream_v3": "vaanistream_v3",
+    "v3": "vaanistream_v3",
+    "gated": "vaanistream_v3",
 }
 
 
 def canonical_mode(mode: str | None) -> str:
-    key = (mode or "vaanistream_v2").strip().lower()
+    key = (mode or "vaanistream_v3").strip().lower()
     if key not in MODE_ALIASES:
         raise ValueError(f"unknown pipeline mode: {mode}")
     return MODE_ALIASES[key]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FastAPI server for the VaaniStream 3-mode latency demo."""
+"""FastAPI server for the VaaniStream 4-mode latency demo."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import base64
 import json
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from vaanistream.audio import as_int16
+from vaanistream.http_pool import close_shared_pool, get_shared_pool
 from vaanistream.languages import public_languages
 from vaanistream.pipeline import PipelineMode, VoicePipeline
 from vaanistream.prompts import PROMPTS, prompt_by_id, prompts_for_language, public_prompt
@@ -30,7 +32,17 @@ RESULTS_PATH = ROOT / "results" / "compare.json"
 load_dotenv()
 log = logging.getLogger("vaanistream.server")
 
-app = FastAPI(title="VaaniStream", version="0.3.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not replay_default():
+        get_shared_pool()
+    try:
+        yield
+    finally:
+        await close_shared_pool()
+
+
+app = FastAPI(title="VaaniStream", version="0.4.0", lifespan=lifespan)
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -66,12 +78,12 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "vaanistream",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "dry_run": replay,
         "replay": replay,
         "runtime": runtime_label(),
         "has_api_key": bool(api_key()),
-        "modes": ["naive", "vaanistream_v1", "vaanistream_v2"],
+        "modes": ["naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3"],
         "languages": [item["code"] for item in public_languages()],
     }
 
@@ -121,11 +133,19 @@ async def benchmark(language: str | None = None) -> JSONResponse:
 
 
 @app.get("/api/demo")
-async def demo(language: str | None = None, mode: str = "vaanistream_v2") -> JSONResponse:
-    pipeline = VoicePipeline(api_key=api_key(), dry_run=replay_default(), mode=mode)
+async def demo(language: str | None = None, mode: str = "vaanistream_v3") -> JSONResponse:
+    pipeline = VoicePipeline(
+        api_key=api_key(),
+        dry_run=replay_default(),
+        mode=mode,
+        pool=None if replay_default() else get_shared_pool(),
+    )
     items = prompts_for_language(language) if language else PROMPTS[:2]
     prompt = next((item for item in items if item.get("eot")), items[0])
-    telemetry = await pipeline.run_prompt_turn(prompt)
+    try:
+        telemetry = await pipeline.run_prompt_turn(prompt)
+    finally:
+        await pipeline.aclose()
     return JSONResponse(
         {
             "runtime": runtime_label(),
@@ -139,11 +159,14 @@ async def demo(language: str | None = None, mode: str = "vaanistream_v2") -> JSO
 class VoiceSession:
     def __init__(self, websocket: WebSocket) -> None:
         self.ws = websocket
-        self.mode = PipelineMode.VAANISTREAM_V2
+        self.mode = PipelineMode.VAANISTREAM_V3
         self.language = "hi-IN"
         self.dry_run = replay_default()
         self.pipeline = VoicePipeline(
-            api_key=api_key(), dry_run=self.dry_run, mode=self.mode
+            api_key=api_key(),
+            dry_run=self.dry_run,
+            mode=self.mode,
+            pool=None if self.dry_run else get_shared_pool(),
         )
         self.pcm_chunks: list[np.ndarray] = []
         self.turn_task: asyncio.Task[Any] | None = None
@@ -155,7 +178,7 @@ class VoiceSession:
     async def handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
         if kind == "set_mode":
-            self.mode = PipelineMode.parse(message.get("mode") or "vaanistream_v2")
+            self.mode = PipelineMode.parse(message.get("mode") or "vaanistream_v3")
             self.pipeline.set_mode(self.mode)
             await self.send({"type": "mode", "mode": self.pipeline._canonical_mode()})
             return
@@ -188,10 +211,7 @@ class VoiceSession:
             await self._start_prompt_turn(prompt)
             return
         if kind == "barge_in":
-            elapsed = await self.pipeline.barge_in()
-            if self.turn_task and not self.turn_task.done():
-                self.turn_task.cancel()
-            await self.send({"type": "barge_in", "barge_in_ms": round(elapsed, 2)})
+            await self._ack_barge_in()
             return
         if kind == "run_benchmark":
             from benchmark_compare import run_compare
@@ -215,8 +235,7 @@ class VoiceSession:
                 {"type": "vad", "event": event.type.value, "time_ms": event.time_ms}
             )
             if event.type.value == "BARGE_IN":
-                elapsed = await self.pipeline.barge_in()
-                await self.send({"type": "barge_in", "barge_in_ms": round(elapsed, 2)})
+                await self._ack_barge_in()
             target = "LONG_SILENCE" if self.mode == PipelineMode.NAIVE else "SHORT_PAUSE"
             if event.type.value == target and self.mic_on:
                 await self._finish_mic_turn()
@@ -259,14 +278,27 @@ class VoiceSession:
             on_event=on_event,
         )
 
-    async def _cancel_turn(self) -> None:
+    async def _ack_barge_in(self) -> None:
+        elapsed = await self.pipeline.barge_in()
         if self.turn_task and not self.turn_task.done():
-            await self.pipeline.barge_in()
             self.turn_task.cancel()
             try:
                 await self.turn_task
             except (asyncio.CancelledError, Exception):
                 pass
+        leaked = sum(1 for task in self.pipeline._inflight if not task.done())
+        payload = {
+            "type": "barge_in_ack",
+            "barge_in_ms": round(elapsed, 2),
+            "cancelled_tasks": self.pipeline.last_cancelled_tasks,
+            "leaked_tasks": leaked,
+        }
+        await self.send(payload)
+        await self.send({"type": "barge_in", "barge_in_ms": round(elapsed, 2)})
+
+    async def _cancel_turn(self) -> None:
+        if self.turn_task and not self.turn_task.done():
+            await self._ack_barge_in()
         self.turn_task = None
 
 

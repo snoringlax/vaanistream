@@ -39,6 +39,22 @@ def mock_stage_timings(mode: str, index: int = 0) -> dict[str, float]:
         tts_ttfb_ms = float(base["tts_ttfb_ms"]) + j
         ttfa_ms = vad_ms + prism_ms + stt_ms + llm_ttft_ms + tts_ttfb_ms
         overlap_ms = 0.0
+        tts_wait_after_eot_ms = tts_ttfb_ms
+    elif canonical == "vaanistream_v3":
+        base = MOCK_LIVE["vaanistream_v3"]
+        vad_ms = float(base["vad_ms"])
+        prism_ms = float(base["prism_ms"]) + index * 0.8
+        stt_ms = float(base["stt_ms"]) + j
+        llm_ttft_ms = float(base["llm_ttft_ms"]) + j
+        tts_ttfb_ms = float(base["tts_ttfb_ms"]) + j
+        # First clause is treated as ready at LLM TTFT. TTS then overlaps
+        # the remaining Prism RTT; playback stays gated until EOT confirm.
+        first_clause_ms = llm_ttft_ms
+        tts_ready_ms = first_clause_ms + tts_ttfb_ms
+        hidden = min(prism_ms, llm_ttft_ms)
+        ttfa_ms = vad_ms + stt_ms + max(prism_ms, tts_ready_ms)
+        overlap_ms = hidden
+        tts_wait_after_eot_ms = max(0.0, tts_ready_ms - prism_ms)
     else:
         base = MOCK_LIVE["vaanistream_v2"]
         vad_ms = float(base["vad_ms"])
@@ -50,12 +66,16 @@ def mock_stage_timings(mode: str, index: int = 0) -> dict[str, float]:
         hidden = min(prism_ms, llm_ttft_ms)
         ttfa_ms = vad_ms + stt_ms + max(prism_ms, llm_ttft_ms) + tts_ttfb_ms
         overlap_ms = hidden
+        tts_wait_after_eot_ms = tts_ttfb_ms
+    if canonical == "naive":
+        tts_wait_after_eot_ms = tts_ttfb_ms
     return {
         "vad_ms": vad_ms,
         "prism_ms": prism_ms,
         "stt_ms": stt_ms,
         "llm_ttft_ms": llm_ttft_ms,
         "tts_ttfb_ms": tts_ttfb_ms,
+        "tts_wait_after_eot_ms": tts_wait_after_eot_ms,
         "ttfa_ms": ttfa_ms,
         "prism_overlap_ms": overlap_ms,
         "total_ms": ttfa_ms + (36.0 if canonical != "naive" else 80.0),

@@ -285,6 +285,7 @@ class PrismEndOfTurn:
         transport: Transport | None = None,
         async_transport: AsyncTransport | None = None,
         mock_latency_ms: float | None = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
         self.dry_run = dry_run or not self.api_key
@@ -294,6 +295,7 @@ class PrismEndOfTurn:
         self.transport = transport
         self.async_transport = async_transport
         self.mock_latency_ms = mock_latency_ms
+        self.http_client = http_client
 
     def score(self, text: str) -> PrismDecision:
         started = time.perf_counter()
@@ -414,8 +416,13 @@ class PrismEndOfTurn:
             return await asyncio.to_thread(self.transport, body)
         if not self.api_key:
             raise RuntimeError("SARVAM_API_KEY is not set")
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-            response = await client.post(PRISM_URL, headers=self._headers(), json=body)
+        if self.http_client is not None:
+            response = await self.http_client.post(
+                PRISM_URL, headers=self._headers(), json=body
+            )
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout_s) as client:
+                response = await client.post(PRISM_URL, headers=self._headers(), json=body)
         if response.status_code >= 400:
             raise RuntimeError(f"prism HTTP {response.status_code}: {response.text[:300]}")
         payload = response.json()

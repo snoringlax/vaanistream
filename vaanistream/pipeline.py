@@ -1,4 +1,4 @@
-"""Naive sequential, VaaniStream v1 serial, and v2 speculative pipelines."""
+"""Naive sequential, VaaniStream v1 serial, v2 speculative, and v3 gated TTS."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from vaanistream.config import (
     SHORT_PAUSE_MS,
     canonical_mode,
 )
+from vaanistream.http_pool import HttpPool, get_shared_pool
 from vaanistream.languages import normalize_language
 from vaanistream.mock_runtime import MockSarvamRuntime, mock_stage_timings
 from vaanistream.prism_eot import PrismEndOfTurn, heuristic_decision, language_code_from_prism
@@ -37,6 +38,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM = "vaanistream"
     VAANISTREAM_V1 = "vaanistream_v1"
     VAANISTREAM_V2 = "vaanistream_v2"
+    VAANISTREAM_V3 = "vaanistream_v3"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -46,6 +48,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v3":
+            return cls.VAANISTREAM_V3
         if canonical == "vaanistream_v2":
             return cls.VAANISTREAM_V2
         return cls.VAANISTREAM_V1
@@ -61,9 +65,14 @@ def canned_reply(prompt_id: str | None, transcript: str) -> str:
 
 def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float]:
     parsed = PipelineMode.parse(mode)
-    key = "naive" if parsed == PipelineMode.NAIVE else (
-        "vaanistream_v2" if parsed == PipelineMode.VAANISTREAM_V2 else "vaanistream_v1"
-    )
+    if parsed == PipelineMode.NAIVE:
+        key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V3:
+        key = "vaanistream_v3"
+    elif parsed == PipelineMode.VAANISTREAM_V2:
+        key = "vaanistream_v2"
+    else:
+        key = "vaanistream_v1"
     return mock_stage_timings(key, index)
 
 
@@ -73,8 +82,9 @@ class VoicePipeline:
         api_key: str | None = None,
         dry_run: bool = False,
         debias: bool = False,
-        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V2,
+        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V3,
         mock: bool | None = None,
+        pool: HttpPool | None = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
         use_mock = dry_run if mock is None else mock
@@ -85,27 +95,40 @@ class VoicePipeline:
         mock_prism_ms = None
         if self.dry_run and self.mode != PipelineMode.NAIVE:
             mock_prism_ms = mock_stage_timings(self._canonical_mode(), 0)["prism_ms"]
+        self.pool = None if self.dry_run else (pool or get_shared_pool())
         self.prism = PrismEndOfTurn(
             api_key=self.api_key,
             dry_run=self.dry_run,
             debias=self.debias,
             mock_latency_ms=mock_prism_ms,
+            http_client=None if self.pool is None else self.pool.client,
         )
         self.mock = MockSarvamRuntime() if self.dry_run else None
-        self.clients = None if self.dry_run else SarvamClients(self.api_key)
+        self.clients = None if self.dry_run else SarvamClients(self.api_key, pool=self.pool)
         self._cancel = asyncio.Event()
         self._inflight: set[asyncio.Task[Any]] = set()
         self._assistant_speaking = False
         self.last_barge_in_ms: float | None = None
+        self.last_cancelled_tasks = 0
         self._expected_eot: bool | None = None
         self._turn_language: str | None = None
+        self._gated_audio: list[dict[str, Any]] = []
+        self._playback_gate_open = True
 
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V3:
+            return "vaanistream_v3"
         if self.mode == PipelineMode.VAANISTREAM_V2:
             return "vaanistream_v2"
         return "vaanistream_v1"
+
+    async def aclose(self) -> None:
+        if any(not task.done() for task in self._inflight):
+            await self.barge_in()
+        if self.clients is not None:
+            await self.clients.aclose()
 
     def set_mode(self, mode: PipelineMode | str) -> None:
         self.mode = PipelineMode.parse(mode)
@@ -117,14 +140,23 @@ class VoicePipeline:
         self._cancel.set()
         self.vad.set_assistant_speaking(False)
         self._assistant_speaking = False
+        self._playback_gate_open = False
+        self._gated_audio.clear()
         tasks = [task for task in self._inflight if not task.done()]
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        leaked = [task for task in self._inflight if not task.done()]
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         self.last_barge_in_ms = elapsed_ms
-        log.info("barge-in cancelled %d task(s) in %.2f ms", len(tasks), elapsed_ms)
+        self.last_cancelled_tasks = len(tasks)
+        log.info(
+            "barge-in cancelled %d task(s) in %.2f ms, leaked=%d",
+            len(tasks),
+            elapsed_ms,
+            len(leaked),
+        )
         return elapsed_ms
 
     def reset_cancel(self) -> None:
@@ -171,6 +203,8 @@ class VoicePipeline:
         expected_eot: bool | None = None,
     ) -> TurnTelemetry:
         self.reset_cancel()
+        self._playback_gate_open = True
+        self._gated_audio = []
         self.vad.reset()
         telemetry = TurnTelemetry(
             mode=self._canonical_mode(),
@@ -234,6 +268,18 @@ class VoicePipeline:
                     transcript, prompt_id, tts_lang, index, emit
                 )
                 telemetry.clauses = [reply] if reply else []
+            elif self.mode == PipelineMode.VAANISTREAM_V3:
+                result = await self._speculative_v3_reply(
+                    transcript, prompt_id, tts_lang, language, index, emit, telemetry
+                )
+                if result is None:
+                    telemetry.total_ms = (time.perf_counter() - wall_started) * 1000.0
+                    if self.dry_run:
+                        telemetry.total_ms = dry_run_timings(self.mode, index)["prism_ms"]
+                    await emit({"type": "telemetry", **telemetry.to_dict()})
+                    return telemetry
+                reply, llm_ttft, tts_ttfb, audio_payload, clauses = result
+                telemetry.clauses = clauses
             elif self.mode == PipelineMode.VAANISTREAM_V2:
                 result = await self._speculative_reply(
                     transcript, prompt_id, tts_lang, language, index, emit, telemetry
@@ -267,6 +313,7 @@ class VoicePipeline:
                 telemetry.total_ms = simulated["total_ms"]
                 telemetry.ttfa_ms = simulated["ttfa_ms"]
                 telemetry.prism_overlap_ms = simulated["prism_overlap_ms"]
+                telemetry.tts_wait_after_eot_ms = simulated.get("tts_wait_after_eot_ms")
             if audio_payload and self.mode == PipelineMode.NAIVE:
                 await emit(audio_payload)
         except asyncio.CancelledError:
@@ -290,10 +337,18 @@ class VoicePipeline:
         prism = telemetry.prism_ms or 0.0
         llm = telemetry.llm_ttft_ms or 0.0
         tts = telemetry.tts_ttfb_ms or 0.0
+        if self.mode == PipelineMode.VAANISTREAM_V3:
+            telemetry.prism_overlap_ms = min(prism, llm)
+            first_clause_ms = llm
+            tts_ready = first_clause_ms + tts
+            telemetry.tts_wait_after_eot_ms = max(0.0, tts_ready - prism)
+            return vad + stt + max(prism, tts_ready)
         if self.mode == PipelineMode.VAANISTREAM_V2:
             telemetry.prism_overlap_ms = min(prism, llm)
+            telemetry.tts_wait_after_eot_ms = tts
             return vad + stt + max(prism, llm) + tts
         telemetry.prism_overlap_ms = 0.0
+        telemetry.tts_wait_after_eot_ms = tts
         return vad + prism + stt + llm + tts
 
     async def _score_prism(self, transcript: str, index: int) -> Any:
@@ -423,6 +478,197 @@ class VoicePipeline:
             stream_error,
             llm_ttft,
         )
+
+    async def _speculative_v3_reply(
+        self,
+        transcript: str,
+        prompt_id: str | None,
+        tts_lang: str,
+        language: str,
+        index: int,
+        emit: EventCallback,
+        telemetry: TurnTelemetry,
+    ) -> tuple[str, float, float, dict[str, Any] | None, list[str]] | None:
+        telemetry.speculative = True
+        self._playback_gate_open = False
+        self._gated_audio = []
+        buffer: list[dict[str, Any]] = []
+        reply_parts: list[str] = []
+        clauses: list[str] = []
+        chunker = ClauseChunker()
+        llm_ttft: float | None = None
+        tts_ttfb: float | None = None
+        first_audio: dict[str, Any] | None = None
+        stream_done = asyncio.Event()
+        stream_error: list[BaseException] = []
+        tts_tasks: list[asyncio.Task[Any]] = []
+        synthesized_chars = 0
+        gated_chunks = 0
+
+        async def synth_clause(clause: str, first: bool) -> dict[str, Any] | None:
+            nonlocal tts_ttfb, first_audio, synthesized_chars, gated_chunks
+            synthesized_chars += len(clause)
+            await emit({"type": "speculative_tts_start", "clause": clause, "gated": not self._playback_gate_open})
+            payload = None
+            async for chunk in self._tts_stream(clause, tts_lang, index, first):
+                if self._cancel.is_set():
+                    raise asyncio.CancelledError
+                if chunk.get("first") and chunk.get("ttfb_ms") is not None and tts_ttfb is None:
+                    tts_ttfb = float(chunk["ttfb_ms"])
+                audio_b64 = chunk.get("audio_b64")
+                raw = chunk.get("audio_bytes")
+                if raw:
+                    audio_b64 = base64.b64encode(raw).decode("ascii")
+                if not audio_b64:
+                    continue
+                payload = {
+                    "type": "audio",
+                    "first": bool(chunk.get("first") and first),
+                    "codec": chunk.get("codec") or "wav",
+                    "data": audio_b64,
+                    "clause": clause,
+                    "gated": not self._playback_gate_open,
+                }
+                if self._playback_gate_open:
+                    await emit(payload)
+                    if first_audio is None:
+                        first_audio = payload
+                else:
+                    self._gated_audio.append(payload)
+                    gated_chunks += 1
+                    telemetry.gated_audio_chunks = gated_chunks
+            return payload
+
+        async def pump() -> None:
+            nonlocal llm_ttft
+            try:
+                async for item in self._llm_stream(transcript, prompt_id, index):
+                    if self._cancel.is_set():
+                        raise asyncio.CancelledError
+                    token = item.get("token") or ""
+                    if item.get("ttft_ms") is not None and llm_ttft is None:
+                        llm_ttft = float(item["ttft_ms"])
+                    if token:
+                        buffer.append(item)
+                        reply_parts.append(token)
+                        telemetry.buffered_tokens = len(buffer)
+                        await emit({"type": "llm_token_buffered", "text": token, "n": len(buffer)})
+                        for clause in chunker.push(token):
+                            clauses.append(clause)
+                            task = asyncio.create_task(
+                                synth_clause(clause, first=len(clauses) == 1)
+                            )
+                            self._track(task)
+                            tts_tasks.append(task)
+                            self._assistant_speaking = True
+                            self.vad.set_assistant_speaking(True)
+                    if item.get("done"):
+                        break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                stream_error.append(exc)
+            finally:
+                stream_done.set()
+
+        prism_task = asyncio.create_task(self._score_prism(transcript, index))
+        pump_task = asyncio.create_task(pump())
+        self._track(prism_task)
+        self._track(pump_task)
+        await emit({"type": "speculative_start", "mode": "vaanistream_v3"})
+
+        try:
+            prism = await prism_task
+            telemetry.prism_ms = prism.latency_ms
+            telemetry.prism = prism.to_dict()
+            telemetry.eot_confirmed = bool(prism.complete)
+            telemetry.language = self._turn_language or language_code_from_prism(
+                prism.language, normalize_language(language)
+            )
+            await emit({"type": "prism", **prism.to_dict()})
+
+            if not prism.complete:
+                pump_task.cancel()
+                for task in tts_tasks:
+                    task.cancel()
+                await asyncio.gather(pump_task, *tts_tasks, return_exceptions=True)
+                wasted = len(buffer)
+                telemetry.speculative_cancels = 1
+                telemetry.wasted_tokens = wasted
+                telemetry.wasted_tts_chars = synthesized_chars
+                telemetry.cancelled = True
+                telemetry.llm_ttft_ms = llm_ttft
+                telemetry.gated_audio_chunks = 0
+                self._gated_audio.clear()
+                telemetry.errors.append(
+                    "prism rejected end-of-turn; speculative LLM and TTS cancelled"
+                )
+                await emit(
+                    {
+                        "type": "speculative_cancel",
+                        "wasted_tokens": wasted,
+                        "wasted_tts_chars": synthesized_chars,
+                        "buffered_tokens": wasted,
+                        "gated_audio_discarded": gated_chunks,
+                        "end_of_turn": prism.end_of_turn,
+                    }
+                )
+                return None
+
+            self._playback_gate_open = True
+            await emit(
+                {
+                    "type": "playback_gate_open",
+                    "gated_audio_chunks": len(self._gated_audio),
+                    "buffered_tokens": len(buffer),
+                }
+            )
+            held = list(self._gated_audio)
+            self._gated_audio.clear()
+            for payload in held:
+                released = dict(payload)
+                released["gated"] = False
+                released["first"] = first_audio is None and bool(payload.get("first"))
+                await emit(released)
+                if first_audio is None:
+                    first_audio = released
+
+            if not pump_task.done():
+                await pump_task
+            if stream_error:
+                raise stream_error[0]
+            for clause in chunker.flush():
+                clauses.append(clause)
+                task = asyncio.create_task(synth_clause(clause, first=first_audio is None))
+                self._track(task)
+                tts_tasks.append(task)
+            if tts_tasks:
+                await asyncio.gather(*tts_tasks)
+            reply = "".join(reply_parts).strip()
+            if not clauses and reply:
+                clauses = split_clauses(reply)
+            timings = dry_run_timings(self.mode, index) if self.dry_run else None
+            telemetry.llm_ttft_ms = llm_ttft
+            return (
+                reply,
+                llm_ttft or (timings["llm_ttft_ms"] if timings else 0.0),
+                tts_ttfb or (timings["tts_ttfb_ms"] if timings else 0.0),
+                first_audio,
+                clauses,
+            )
+        except asyncio.CancelledError:
+            pump_task.cancel()
+            for task in tts_tasks:
+                task.cancel()
+            await asyncio.gather(pump_task, *tts_tasks, return_exceptions=True)
+            self._gated_audio.clear()
+            telemetry.wasted_tokens = max(telemetry.wasted_tokens, len(buffer))
+            telemetry.wasted_tts_chars = max(telemetry.wasted_tts_chars, synthesized_chars)
+            raise
+        finally:
+            self._assistant_speaking = False
+            self.vad.set_assistant_speaking(False)
+            self._playback_gate_open = True
 
     async def _flush_speculative(
         self,
@@ -697,7 +943,7 @@ async def run_barge_in_probe(pipeline: VoicePipeline) -> float:
     pipeline.reset_cancel()
     task = asyncio.create_task(_long_turn())
     pipeline._track(task)
-    await asyncio.sleep(0.03)
+    await asyncio.sleep(0.05)
     elapsed = await pipeline.barge_in()
     if not task.done():
         task.cancel()

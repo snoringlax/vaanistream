@@ -10,6 +10,7 @@ from typing import Any, AsyncIterator
 import httpx
 
 from vaanistream.audio import pcm_to_wav_bytes
+from vaanistream.http_pool import HttpPool, get_shared_pool
 from vaanistream.config import (
     CHAT_MODEL,
     CHAT_URL_V1,
@@ -92,9 +93,36 @@ def extract_audio_b64(payload: dict[str, Any]) -> str | None:
 
 
 class SarvamClients:
-    def __init__(self, api_key: str, timeout_s: float = 60.0) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        timeout_s: float = 60.0,
+        pool: HttpPool | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
         self.api_key = api_key
         self.timeout_s = timeout_s
+        self.pool = pool
+        if http_client is not None:
+            self.http_client = http_client
+            self._owns_client = False
+        elif pool is not None:
+            self.http_client = pool.client
+            self._owns_client = False
+        else:
+            self.pool = get_shared_pool(timeout_s)
+            self.http_client = self.pool.client
+            self._owns_client = False
+        self.request_count = 0
+
+    def _note(self) -> None:
+        self.request_count += 1
+        if self.pool is not None:
+            self.pool.note_request()
+
+    async def aclose(self) -> None:
+        if self._owns_client:
+            await self.http_client.aclose()
 
     async def transcribe(
         self,
@@ -110,13 +138,13 @@ class SarvamClients:
             "language_code": language_code,
         }
         files = {"file": ("turn.wav", wav_bytes, "audio/wav")}
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-            response = await client.post(
-                STT_URL,
-                headers=auth_headers(self.api_key, json_body=False),
-                data=data,
-                files=files,
-            )
+        self._note()
+        response = await self.http_client.post(
+            STT_URL,
+            headers=auth_headers(self.api_key, json_body=False),
+            data=data,
+            files=files,
+        )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         if response.status_code >= 400:
             raise RuntimeError(f"stt HTTP {response.status_code}: {_error_detail(response)}")
@@ -140,22 +168,22 @@ class SarvamClients:
         }
         last_error = "llm request failed"
         started = time.perf_counter()
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-            for url in (CHAT_URL_V2, CHAT_URL_V1):
-                response = await client.post(
-                    url, headers=auth_headers(self.api_key), json=body
-                )
-                if response.status_code < 400:
-                    reply = extract_chat_text(response.json())
-                    return {
-                        "text": reply,
-                        "latency_ms": (time.perf_counter() - started) * 1000.0,
-                        "ttft_ms": (time.perf_counter() - started) * 1000.0,
-                        "url": url,
-                    }
-                last_error = f"llm HTTP {response.status_code} {url}: {_error_detail(response)}"
-                if response.status_code not in {400, 404, 422}:
-                    break
+        for url in (CHAT_URL_V2, CHAT_URL_V1):
+            self._note()
+            response = await self.http_client.post(
+                url, headers=auth_headers(self.api_key), json=body
+            )
+            if response.status_code < 400:
+                reply = extract_chat_text(response.json())
+                return {
+                    "text": reply,
+                    "latency_ms": (time.perf_counter() - started) * 1000.0,
+                    "ttft_ms": (time.perf_counter() - started) * 1000.0,
+                    "url": url,
+                }
+            last_error = f"llm HTTP {response.status_code} {url}: {_error_detail(response)}"
+            if response.status_code not in {400, 404, 422}:
+                break
         raise RuntimeError(last_error)
 
     async def chat_stream(self, text: str) -> AsyncIterator[dict[str, Any]]:
@@ -172,55 +200,55 @@ class SarvamClients:
         started = time.perf_counter()
         first_token_ms: float | None = None
         last_error = "llm stream failed"
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-            for url in (CHAT_URL_V2, CHAT_URL_V1):
-                try:
-                    async with client.stream(
-                        "POST",
-                        url,
-                        headers=auth_headers(self.api_key),
-                        json=body,
-                    ) as response:
-                        if response.status_code >= 400:
-                            detail = (await response.aread()).decode("utf-8", "replace")[:400]
-                            last_error = f"llm stream HTTP {response.status_code} {url}: {detail}"
-                            if response.status_code in {400, 404, 422}:
-                                continue
-                            raise RuntimeError(last_error)
-                        async for line in response.aiter_lines():
-                            if not line:
-                                continue
-                            if line.startswith("data:"):
-                                data = line[5:].strip()
-                            else:
-                                continue
-                            if data == "[DONE]":
-                                break
-                            try:
-                                payload = json.loads(data)
-                            except json.JSONDecodeError:
-                                continue
-                            token = extract_delta(payload)
-                            if not token:
-                                continue
-                            now_ms = (time.perf_counter() - started) * 1000.0
-                            if first_token_ms is None:
-                                first_token_ms = now_ms
-                            yield {
-                                "token": token,
-                                "ttft_ms": first_token_ms,
-                                "elapsed_ms": now_ms,
-                            }
+        for url in (CHAT_URL_V2, CHAT_URL_V1):
+            try:
+                self._note()
+                async with self.http_client.stream(
+                    "POST",
+                    url,
+                    headers=auth_headers(self.api_key),
+                    json=body,
+                ) as response:
+                    if response.status_code >= 400:
+                        detail = (await response.aread()).decode("utf-8", "replace")[:400]
+                        last_error = f"llm stream HTTP {response.status_code} {url}: {detail}"
+                        if response.status_code in {400, 404, 422}:
+                            continue
+                        raise RuntimeError(last_error)
+                    async for line in response.aiter_lines():
+                        if not line:
+                            continue
+                        if line.startswith("data:"):
+                            data = line[5:].strip()
+                        else:
+                            continue
+                        if data == "[DONE]":
+                            break
+                        try:
+                            payload = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        token = extract_delta(payload)
+                        if not token:
+                            continue
+                        now_ms = (time.perf_counter() - started) * 1000.0
+                        if first_token_ms is None:
+                            first_token_ms = now_ms
                         yield {
-                            "token": "",
-                            "done": True,
+                            "token": token,
                             "ttft_ms": first_token_ms,
-                            "elapsed_ms": (time.perf_counter() - started) * 1000.0,
+                            "elapsed_ms": now_ms,
                         }
-                        return
-                except httpx.HTTPError as exc:
-                    last_error = f"llm stream network error {url}: {exc}"
-                    log.warning("%s", last_error)
+                    yield {
+                        "token": "",
+                        "done": True,
+                        "ttft_ms": first_token_ms,
+                        "elapsed_ms": (time.perf_counter() - started) * 1000.0,
+                    }
+                    return
+            except httpx.HTTPError as exc:
+                last_error = f"llm stream network error {url}: {exc}"
+                log.warning("%s", last_error)
         raise RuntimeError(last_error)
 
     async def tts_full(self, text: str, language_code: str = "hi-IN") -> dict[str, Any]:
@@ -240,27 +268,27 @@ class SarvamClients:
         ]
         last_error = "tts request failed"
         started = time.perf_counter()
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-            for body in bodies:
-                response = await client.post(
-                    TTS_URL, headers=auth_headers(self.api_key), json=body
-                )
-                if response.status_code >= 400:
-                    last_error = f"tts HTTP {response.status_code}: {_error_detail(response)}"
-                    if response.status_code not in {400, 404, 422}:
-                        break
-                    continue
-                audio_b64 = extract_audio_b64(response.json())
-                if not audio_b64:
-                    last_error = "tts response missing audio payload"
-                    continue
-                elapsed_ms = (time.perf_counter() - started) * 1000.0
-                return {
-                    "audio_b64": audio_b64,
-                    "codec": "wav",
-                    "latency_ms": elapsed_ms,
-                    "ttfb_ms": elapsed_ms,
-                }
+        for body in bodies:
+            self._note()
+            response = await self.http_client.post(
+                TTS_URL, headers=auth_headers(self.api_key), json=body
+            )
+            if response.status_code >= 400:
+                last_error = f"tts HTTP {response.status_code}: {_error_detail(response)}"
+                if response.status_code not in {400, 404, 422}:
+                    break
+                continue
+            audio_b64 = extract_audio_b64(response.json())
+            if not audio_b64:
+                last_error = "tts response missing audio payload"
+                continue
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            return {
+                "audio_b64": audio_b64,
+                "codec": "wav",
+                "latency_ms": elapsed_ms,
+                "ttfb_ms": elapsed_ms,
+            }
         raise RuntimeError(last_error)
 
     async def tts_stream(
@@ -278,37 +306,37 @@ class SarvamClients:
         }
         started = time.perf_counter()
         first = True
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-            async with client.stream(
-                "POST",
-                TTS_STREAM_URL,
-                headers=auth_headers(self.api_key),
-                json=body,
-            ) as response:
-                if response.status_code >= 400:
-                    # Fall back to the REST TTS path used on Day 1.
-                    result = await self.tts_full(text, language_code=language_code)
-                    yield {
-                        "audio_bytes": None,
-                        "audio_b64": result["audio_b64"],
-                        "codec": "wav",
-                        "first": True,
-                        "ttfb_ms": result["ttfb_ms"],
-                        "done": True,
-                    }
-                    return
-                async for chunk in response.aiter_bytes():
-                    if not chunk:
-                        continue
-                    now_ms = (time.perf_counter() - started) * 1000.0
-                    yield {
-                        "audio_bytes": chunk,
-                        "codec": "wav",
-                        "first": first,
-                        "ttfb_ms": now_ms if first else None,
-                        "done": False,
-                    }
-                    first = False
+        self._note()
+        async with self.http_client.stream(
+            "POST",
+            TTS_STREAM_URL,
+            headers=auth_headers(self.api_key),
+            json=body,
+        ) as response:
+            if response.status_code >= 400:
+                # Fall back to the REST TTS path used on Day 1.
+                result = await self.tts_full(text, language_code=language_code)
+                yield {
+                    "audio_bytes": None,
+                    "audio_b64": result["audio_b64"],
+                    "codec": "wav",
+                    "first": True,
+                    "ttfb_ms": result["ttfb_ms"],
+                    "done": True,
+                }
+                return
+            async for chunk in response.aiter_bytes():
+                if not chunk:
+                    continue
+                now_ms = (time.perf_counter() - started) * 1000.0
+                yield {
+                    "audio_bytes": chunk,
+                    "codec": "wav",
+                    "first": first,
+                    "ttfb_ms": now_ms if first else None,
+                    "done": False,
+                }
+                first = False
         yield {
             "audio_bytes": b"",
             "codec": "wav",

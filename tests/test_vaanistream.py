@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -306,11 +307,20 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert naive is not None and v1 is not None and v2 is not None
     assert v2 < v1 < naive
     assert payload["vaanistream_v2"]["summary"]["prism_overlap_ms"]["p50"] > 0
+    v3 = payload["vaanistream_v3"]["summary"]["ttfa_ms"]["p50"]
+    assert v3 is not None
+    assert v3 < v2 < v1 < naive
+    assert payload["vaanistream_v2"]["summary"]["prism_overlap_ms"]["p50"] > 0
     assert payload["vaanistream_v2"]["summary"]["speculative_cancels"] >= 10
     assert payload["vaanistream_v2"]["summary"]["wasted_tokens"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["speculative_cancels"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["wasted_tokens"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["wasted_tts_chars"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["tts_wait_after_eot_ms"]["p50"] < payload["vaanistream_v2"]["summary"]["tts_ttfb_ms"]["p50"]
     assert payload["naive"]["summary"]["tts_ttfb_ms"]["p50"] > 3000
     assert payload["vaanistream_v1"]["summary"]["prism_ms"]["p50"] > 1200
-    assert set(payload["vaanistream_v2"]["summary"]["by_language"]) == set(language_codes())
+    assert set(payload["vaanistream_v3"]["summary"]["by_language"]) == set(language_codes())
+    assert "pareto" in payload
 
 
 def test_health_and_demo_routes() -> None:
@@ -321,7 +331,8 @@ def test_health_and_demo_routes() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.3.0"
+    assert body["version"] == "0.4.0"
+    assert "vaanistream_v3" in body["modes"]
     assert "hi-IN" in body["languages"]
     assert "od-IN" in body["languages"]
     assert body["replay"] is True
@@ -329,6 +340,7 @@ def test_health_and_demo_routes() -> None:
     assert index.status_code == 200
     assert "VaaniStream" in index.text
     assert "v2 Speculative" in index.text
+    assert "v3 Gated TTS" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
     assert len(langs.json()["languages"]) == 10
@@ -337,9 +349,104 @@ def test_health_and_demo_routes() -> None:
     assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
     runtime = client.get("/api/runtime")
     assert runtime.json()["replay"] is True
-    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v2"})
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v3"})
     assert demo.status_code == 200
     demo_body = demo.json()
     assert demo_body["replay"] is True
     assert demo_body["telemetry"]["language"] == "kn-IN"
     assert demo_body["telemetry"]["eot_confirmed"] is True
+    assert demo_body["telemetry"]["mode"] == "vaanistream_v3"
+
+
+@pytest.mark.asyncio
+async def test_v3_speculative_tts_confirm_releases_gated_audio() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V3)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"), on_event=on_event)
+    assert telemetry.mode == "vaanistream_v3"
+    assert telemetry.eot_confirmed is True
+    assert telemetry.reply
+    assert telemetry.clauses
+    assert telemetry.ttfa_ms is not None
+    v2 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V2)
+    v2_tel = await v2.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"))
+    assert telemetry.ttfa_ms < v2_tel.ttfa_ms
+    assert telemetry.tts_wait_after_eot_ms is not None
+    assert telemetry.tts_wait_after_eot_ms < (telemetry.tts_ttfb_ms or 0)
+    types = [event["type"] for event in events]
+    assert "speculative_tts_start" in types
+    assert "playback_gate_open" in types
+    tts_at = types.index("speculative_tts_start")
+    prism_at = types.index("prism")
+    gate_at = types.index("playback_gate_open")
+    assert tts_at < prism_at < gate_at
+    audio_events = [event for event in events if event["type"] == "audio"]
+    assert audio_events
+    assert all(not event.get("gated") for event in audio_events)
+    await pipeline.aclose()
+    await v2.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v3_hesitation_abort_counts_wasted_tts_chars() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V3)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_prompt_turn(hesitation_prompts("hi-IN")[0], on_event=on_event)
+    assert telemetry.eot_confirmed is False
+    assert telemetry.speculative_cancels == 1
+    assert telemetry.wasted_tokens >= 1
+    assert telemetry.wasted_tts_chars >= 1
+    assert telemetry.reply is None
+    assert not any(event["type"] == "audio" for event in events)
+    cancel = next(event for event in events if event["type"] == "speculative_cancel")
+    assert cancel["wasted_tts_chars"] == telemetry.wasted_tts_chars
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_mid_playback_barge_in_cancels_without_leaks() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V3)
+    task = asyncio.create_task(pipeline.run_prompt_turn(prompt_by_id("hi-IN-eot-redis")))
+    pipeline._track(task)
+    speaking = False
+    for _ in range(80):
+        if pipeline._assistant_speaking:
+            speaking = True
+            break
+        await asyncio.sleep(0.01)
+    assert speaking is True
+    elapsed = await pipeline.barge_in()
+    assert elapsed >= 0.0
+    assert pipeline.last_barge_in_ms == elapsed
+    if not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    leaked = [item for item in pipeline._inflight if not item.done()]
+    assert leaked == []
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_connection_pool_reuse() -> None:
+    from vaanistream.clients import SarvamClients
+    from vaanistream.http_pool import HttpPool
+
+    pool = HttpPool()
+    first = SarvamClients("test-key", pool=pool)
+    second = SarvamClients("test-key", pool=pool)
+    assert first.http_client is second.http_client
+    assert first.http_client is pool.client
+    assert id(first.http_client) == pool.client_id
+    first._note()
+    second._note()
+    assert pool.request_count == 2
+    await pool.aclose()
+    assert pool.closed is True
