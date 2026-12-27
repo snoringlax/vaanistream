@@ -23,6 +23,7 @@ When local VAD hears a 180 ms pause:
 - **v3** does the same LLM/Prism overlap, and as soon as the first clause exists it starts `bulbul:v4-flash` **behind a playback gate**. If Prism confirms, the already-synthesized audio is released immediately. If Prism rejects, or the user barges in, LLM and TTS are cancelled, gated audio is discarded, and the turn records `wasted_tokens` and `wasted_tts_chars`.
 - **v4** adds two more cuts. A local EOT scorer takes a **fast path** when the transcript has terminal punctuation, a real pause, and no trailing hesitation marker, and skips the Prism HTTP call. TTS then flushes the first **4-6 words** as a micro-chunk instead of waiting for a full clause. Ambiguous turns stay on the v3 Prism path, still with speculative LLM+TTS overlap, but using micro-chunks.
 - **v5** starts speculative `sarvam-105b` prefill and Prism after a **90 ms** pause. The first TTS chunk flushes on clause punctuation, at 8 words, or after 220 ms from the first token. Live turns prefer a warm `bulbul:v4-flash` WebSocket and fall back to HTTP/2 `/text-to-speech/stream` if the socket handshake fails. Prism remains the safety gate, so hesitations still cancel.
+- **v6** starts that prefill on a stable partial transcript about **180 ms before speech ends**, overlapping LLM TTFT with the tail of the utterance and the 90 ms pause. A prefix-drift guard cancels and re-issues if the final transcript does not extend the partial. v6 also uses a short fixed system prompt so the provider can reuse the prefix across turns.
 
 v2 TTFA is `vad + stt + max(prism, llm_ttft) + tts_ttfb`. That still waits a full TTS TTFB after Prism whenever first token arrives before Prism returns.
 
@@ -40,22 +41,27 @@ v4 fast-path TTFA is `vad + stt + local_eot + first_micro_chunk + micro_tts`. He
 | v3 gated TTS | 2653.0 ms | 2698.9 ms | 725.3 ms |
 | v4 micro + fast EOT | 1667.1 ms | 1713.0 ms | 633.3 ms |
 | v5 90 ms + adaptive WS | 1837.7 ms | 1860.2 ms | 0.0 ms |
+| v6 pre-silence prefill | 1837.7 ms | 1860.2 ms | 0.0 ms |
+
+On the Day-2 mock numbers, Prism is still about 1315 ms, so v6 mock TTFA matches v5. The live v5 run already hid Prism at 323 ms; v6 is aimed at the remaining live LLM TTFT.
 
 `--mock` uses the Day 2 live stage times so the bench can run offline with the same shape as the public API.
 
 ## Live hi-IN discovery
 
-A later `--live --language hi-IN` run against the public Sarvam APIs, with a warm keep-alive pool, landed here:
+An earlier `--live --language hi-IN` run, before HTTP/2 and WebSocket TTS, landed at v3 **819.5 ms** p50 once keep-alive dropped Prism to **300.4 ms**. v4 then rose to 1082.9 ms because HTTP/1.1 micro-chunk POSTs contended.
 
-| Path | p50 TTFA | p95 TTFA |
-| --- | --- | --- |
-| Naive | 3562.3 ms | 5064.0 ms |
-| v1 | 1971.9 ms | 2055.0 ms |
-| v2 | 1844.9 ms | 1972.8 ms |
-| v3 | 819.5 ms | 820.7 ms |
-| v4 | 1082.9 ms | 1318.2 ms |
+The v5 live run with `h2` and WebSocket TTS hit **556.5 ms** p50 TTFA (**691.6 ms** p95, **-83.3%** vs Naive **3324.8 ms**):
 
-v3 hit **819.5 ms** live TTFA once keep-alive dropped Prism to **300.4 ms**, faster than the 324.6 ms LLM TTFT, so Prism was fully hidden. v4 was the fastest total turn, but live TTFA rose because `h2` was missing from the install and extra 4-6 word REST micro-chunk POSTs contended on HTTP/1.1 (`tts_ttfb_ms` 314.9 ms → 569.6 ms). v5 keeps HTTP/2 in `requirements.txt`, prefers a persistent TTS WebSocket, and uses adaptive flushing so short clauses are not split into extra round trips.
+| Stage | v5 live |
+| --- | --- |
+| vad | 90.0 ms |
+| prism | 323.0 ms, hidden behind LLM TTFT |
+| llm TTFT | 339.9 ms |
+| tts TTFB | 126.7 ms |
+| barge-in | 0.21 ms, leaked=0 |
+
+v6 attacks the remaining 339.9 ms LLM TTFT by starting prefill about 180 ms before speech ends. `--audio-live` feeds cached WAVs from `results/audio_cache/` through `saaras:v4` so STT is measured end-to-end.
 
 Live turns reuse one `httpx.AsyncClient` with HTTP/2 multiplexing when `h2` is installed.
 
@@ -85,11 +91,12 @@ python baseline_benchmark.py --dry-run
 python baseline_benchmark.py
 ```
 
-6-way bench:
+7-way bench:
 
 ```bash
 python3 benchmark_compare.py --mock
 python3 benchmark_compare.py --live
+python3 benchmark_compare.py --audio-live --language hi-IN
 python3 benchmark_compare.py --mock --language ta-IN
 ```
 
@@ -104,7 +111,7 @@ python3 server.py
 
 Without `SARVAM_API_KEY` the server stays in **Replay/Demo** mode and labels itself that way. Set `SARVAM_API_KEY` and the same process switches to live Sarvam APIs.
 
-The page has a 6-mode toggle (Naive / v1 / v2 / v3 / v4 / v5), a TTFA gauge, a 10-language selector, EOT and hesitation presets, mic capture, barge-in with cancel-latency ack, and the 6-way bench.
+The page has a 7-mode toggle (Naive / v1 / v2 / v3 / v4 / v5 / v6), a TTFA gauge, a 10-language selector, EOT and hesitation presets, mic capture, barge-in with cancel-latency ack, and the 7-way bench.
 
 Health check: `GET /health`. Runtime label: `GET /api/runtime`. Languages: `GET /api/languages`. Demo turn: `GET /api/demo`. Voice socket: `/ws/voice`.
 
@@ -134,6 +141,6 @@ CI runs the same two commands on push and pull request.
 | --- | --- | --- |
 | 1 | Dec 25 | Naive sequential baseline (`baseline_benchmark.py`) |
 | 2 | Dec 26 | Local VAD, Prism end-of-turn, streaming pipeline, comparison UI |
-| 3 | Dec 27 | Speculative v2-v5, hybrid EOT, adaptive WS TTS, 10 languages, 6-way bench |
+| 3 | Dec 27 | Speculative v2-v6, pre-silence prefill, audio-live STT, 10 languages, 7-way bench |
 | 4 | Dec 28 | 50-clip Hinglish/regional benchmark suite |
 | 5 | Dec 29 | Polish and demo |

@@ -48,6 +48,9 @@ class TurnTelemetry:
     false_early_commit: bool = False
     local_eot: dict[str, Any] | None = None
     micro_chunks: list[str] = field(default_factory=list)
+    speculative_prefix: str | None = None
+    prefix_drift_cancels: int = 0
+    prefill_lead_ms: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

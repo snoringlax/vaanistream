@@ -18,6 +18,7 @@ from vaanistream.config import (
     STT_MODEL,
     STT_URL,
     SYSTEM_PROMPT,
+    V6_SYSTEM_PROMPT,
     TTS_MODEL,
     TTS_SPEAKER,
     TTS_STREAM_URL,
@@ -190,11 +191,13 @@ class SarvamClients:
                 break
         raise RuntimeError(last_error)
 
-    async def chat_stream(self, text: str) -> AsyncIterator[dict[str, Any]]:
+    async def chat_stream(
+        self, text: str, system_prompt: str | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
         body = {
             "model": CHAT_MODEL,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt or SYSTEM_PROMPT},
                 {"role": "user", "content": text},
             ],
             "temperature": 0.6,

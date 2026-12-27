@@ -34,3 +34,4 @@ htmlcov/
 
 # Benchmark output
 results/*.json
+results/audio_cache/

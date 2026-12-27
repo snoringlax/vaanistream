@@ -24,6 +24,7 @@ FRAME_MS = 20
 NAIVE_SILENCE_MS = 600
 SHORT_PAUSE_MS = 180
 PRE_VAD_PAUSE_MS = 90
+PREFILL_LEAD_MS = 180
 ADAPTIVE_FLUSH_WORDS = 8
 ADAPTIVE_FLUSH_MS = 220
 LONG_SILENCE_MS = 600
@@ -34,6 +35,9 @@ SYSTEM_PROMPT = (
     "Reply in the same language mix as the user, in one or two short spoken sentences. "
     "Do not use markdown, lists, or emoji."
 )
+
+# Fixed prefix so provider KV cache can hit across turns. Keep the opening clause short.
+V6_SYSTEM_PROMPT = "Voice reply. Same language. One short sentence. Start with the answer."
 
 # Bulbul:v4-flash and Saaras REST both accept these 10 Indic codes.
 # Odia is od-IN on REST STT/TTS (or-IN is the realtime STT spelling).
@@ -131,6 +135,15 @@ MOCK_LIVE = {
         "first_chunk_ms": 520.0,
         "tts_ttfb_ms": 286.0,
     },
+    "vaanistream_v6": {
+        "vad_ms": 90.0,
+        "prism_ms": 1315.2,
+        "stt_ms": 410.0,
+        "llm_ttft_ms": 718.3,
+        "first_chunk_ms": 520.0,
+        "tts_ttfb_ms": 286.0,
+        "prefill_lead_ms": 180.0,
+    },
     "prism_p95_ms": 1466.3,
 }
 
@@ -152,11 +165,14 @@ MODE_ALIASES = {
     "vaanistream_v5": "vaanistream_v5",
     "v5": "vaanistream_v5",
     "adaptive": "vaanistream_v5",
+    "vaanistream_v6": "vaanistream_v6",
+    "v6": "vaanistream_v6",
+    "presilence": "vaanistream_v6",
 }
 
 
 def canonical_mode(mode: str | None) -> str:
-    key = (mode or "vaanistream_v5").strip().lower()
+    key = (mode or "vaanistream_v6").strip().lower()
     if key not in MODE_ALIASES:
         raise ValueError(f"unknown pipeline mode: {mode}")
     return MODE_ALIASES[key]

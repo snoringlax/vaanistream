@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Six-way latency bench: naive vs VaaniStream v1 through v5.
+"""Seven-way latency bench: naive vs VaaniStream v1 through v6.
 
 Naive waits for 600 ms of silence, then runs STT, a full LLM completion, and
 full-utterance TTS. v1 scores Prism on the serial path. v2 overlaps Prism with
@@ -7,6 +7,7 @@ speculative LLM prefill. v3 also starts TTS on the first speculative clause
 and holds playback until Prism confirms EOT.
 
 --mock uses deterministic Day-2 live latency numbers. --live needs SARVAM_API_KEY.
+--audio-live feeds cached Indic WAVs through saaras:v4 so STT is measured end-to-end.
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ from typing import Any
 import numpy as np
 from dotenv import load_dotenv
 
-from vaanistream.http_pool import close_shared_pool
+from vaanistream.audio_cache import ensure_prompt_audio
+from vaanistream.clients import SarvamClients
+from vaanistream.http_pool import close_shared_pool, get_shared_pool
 from vaanistream.languages import language_codes, public_languages
 from vaanistream.pipeline import PipelineMode, VoicePipeline, run_barge_in_probe
 from vaanistream.prompts import PROMPTS, eot_prompts, hesitation_prompts, public_prompt
@@ -39,6 +42,7 @@ MODES = (
     PipelineMode.VAANISTREAM_V3,
     PipelineMode.VAANISTREAM_V4,
     PipelineMode.VAANISTREAM_V5,
+    PipelineMode.VAANISTREAM_V6,
 )
 MODE_KEYS = (
     "naive",
@@ -47,6 +51,7 @@ MODE_KEYS = (
     "vaanistream_v3",
     "vaanistream_v4",
     "vaanistream_v5",
+    "vaanistream_v6",
 )
 
 
@@ -84,6 +89,7 @@ def summarize(turns: list[dict[str, Any]], eot_only: bool = True) -> dict[str, A
     summary["speculative_cancels"] = cancels
     summary["wasted_tokens"] = wasted
     summary["wasted_tts_chars"] = wasted_tts
+    summary["prefix_drift_cancels"] = sum(int(turn.get("prefix_drift_cancels") or 0) for turn in turns)
     fast_turns = sum(1 for turn in turns if turn.get("fast_path"))
     saved = sum(int(turn.get("prism_calls_saved") or 0) for turn in turns)
     false_commits = sum(1 for turn in turns if turn.get("false_early_commit"))
@@ -171,7 +177,7 @@ def print_comparison(summaries: dict[str, dict[str, Any]]) -> None:
 
 def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
     naive_p50 = summaries["naive"]["ttfa_ms"]["p50"]
-    print("\n6-way Pareto")
+    print("\n7-way Pareto")
     print(
         f"{'mode':<18} {'ttfa p50':>9} {'ttfa p95':>9} {'vs naive':>9} "
         f"{'tts wait':>9} {'fast':>7} {'hes_acc':>8} {'w_tok':>7} {'w_tts':>7}"
@@ -197,7 +203,7 @@ def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
 
 def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
     print("\nPer-language TTFA p50 (EOT turns)")
-    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10} {'v5':>10}")
+    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10} {'v5':>10} {'v6':>10}")
     for code in language_codes():
         cells = []
         for mode in MODE_KEYS:
@@ -209,13 +215,15 @@ def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
             values = [float(turn["ttfa_ms"]) for turn in lang_turns if turn.get("ttfa_ms") is not None]
             cells.append("n/a" if not values else f"{percentile(values, 50):.1f}")
         print(
-            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10} {cells[5]:>10}"
+            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10} {cells[5]:>10} {cells[6]:>10}"
         )
 
 
 def mode_key(mode: PipelineMode) -> str:
     if mode == PipelineMode.NAIVE:
         return "naive"
+    if mode == PipelineMode.VAANISTREAM_V6:
+        return "vaanistream_v6"
     if mode == PipelineMode.VAANISTREAM_V5:
         return "vaanistream_v5"
     if mode == PipelineMode.VAANISTREAM_V4:
@@ -233,14 +241,40 @@ async def run_mode(
     mock: bool,
     debias: bool,
     language: str | None = None,
+    audio_live: bool = False,
 ) -> list[dict[str, Any]]:
     pipeline = VoicePipeline(api_key=api_key, dry_run=mock, debias=debias, mode=mode)
     turns: list[dict[str, Any]] = []
     prompts = PROMPTS if not language else [p for p in PROMPTS if p["language"] == language]
+    cache_clients = None
+    if audio_live and not mock and api_key:
+        cache_clients = SarvamClients(api_key, pool=get_shared_pool())
     try:
         for index, prompt in enumerate(prompts):
             print(f"  [{pipeline._canonical_mode()} {index + 1}/{len(prompts)}] {prompt['id']}")
-            telemetry = await pipeline.run_prompt_turn(prompt, index=index)
+            if audio_live:
+                if mock and pipeline.mock is not None:
+                    async def _transcribe(pcm, language_code="hi-IN", mode="codemix", _prompt=prompt):
+                        return {
+                            "transcript": str(_prompt["text"]),
+                            "language_code": language_code,
+                            "latency_ms": 410.0,
+                        }
+                    pipeline.mock.transcribe = _transcribe  # type: ignore[method-assign]
+                pcm = await ensure_prompt_audio(prompt, clients=cache_clients, mock=mock or not api_key)
+                telemetry = await pipeline.run_turn(
+                    pcm=pcm,
+                    transcript_hint=str(prompt["text"]),
+                    prompt_id=str(prompt["id"]),
+                    language=str(prompt.get("language") or "hi-IN"),
+                    tts_language=str(prompt.get("tts_language") or prompt.get("language") or "hi-IN"),
+                    index=index,
+                    skip_stt=False,
+                    kind=str(prompt.get("kind") or ("eot" if prompt.get("eot", True) else "hesitation")),
+                    expected_eot=bool(prompt.get("eot", True)),
+                )
+            else:
+                telemetry = await pipeline.run_prompt_turn(prompt, index=index)
             row = telemetry.to_dict()
             turns.append(row)
             ttfa = row.get("ttfa_ms")
@@ -258,6 +292,8 @@ async def run_mode(
                 print(f"    note: {error}")
     finally:
         await pipeline.aclose()
+        if cache_clients is not None:
+            await cache_clients.aclose()
     return turns
 
 
@@ -266,10 +302,11 @@ async def run_compare(
     debias: bool,
     api_key: str,
     language: str | None = None,
+    audio_live: bool = False,
 ) -> dict[str, Any]:
     mock = dry_run
-    print("VaaniStream 6-way comparison: naive vs v1 vs v2 vs v3 vs v4 vs v5")
-    print(f"mode: {'mock' if mock else 'live'}")
+    print("VaaniStream 7-way comparison: naive vs v1 vs v2 vs v3 vs v4 vs v5 vs v6")
+    print(f"mode: {'audio-live' if audio_live and not mock else ('mock' if mock else 'live')}")
     if language:
         print(f"language: {language}")
 
@@ -278,14 +315,19 @@ async def run_compare(
     try:
         for mode in MODES:
             turns = await run_mode(
-                mode, api_key, mock, debias=debias if mode != PipelineMode.NAIVE else False, language=language
+                mode,
+                api_key,
+                mock,
+                debias=debias if mode != PipelineMode.NAIVE else False,
+                language=language,
+                audio_live=audio_live,
             )
             key = mode_key(mode)
             by_mode[key] = turns
             summaries[key] = summarize(turns)
             summaries[key]["by_language"] = per_language_summary(turns)
 
-        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V5)
+        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V6)
         barge_in_ms = await run_barge_in_probe(barge_pipeline)
         await barge_pipeline.aclose()
     finally:
@@ -310,7 +352,8 @@ async def run_compare(
 
     payload = {
         "project": "VaaniStream",
-        "mode": "mock" if mock else "live",
+        "mode": "audio-live" if audio_live and not mock else ("mock" if mock else "live"),
+        "audio_live": audio_live,
         "debias": debias,
         "language": language,
         "languages": public_languages(),
@@ -323,6 +366,7 @@ async def run_compare(
         "vaanistream_v3": {"turns": by_mode["vaanistream_v3"], "summary": summaries["vaanistream_v3"]},
         "vaanistream_v4": {"turns": by_mode["vaanistream_v4"], "summary": summaries["vaanistream_v4"]},
         "vaanistream_v5": {"turns": by_mode["vaanistream_v5"], "summary": summaries["vaanistream_v5"]},
+        "vaanistream_v6": {"turns": by_mode["vaanistream_v6"], "summary": summaries["vaanistream_v6"]},
         "vaanistream": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
         "prism_overlap_savings_ms": overlap,
         "tts_wait_after_eot_ms": tts_wait,
@@ -352,7 +396,7 @@ async def run_compare(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Compare naive, VaaniStream v1, v2, v3, v4, and v5 latency."
+        description="Compare naive, VaaniStream v1 through v6 latency."
     )
     parser.add_argument(
         "--mock",
@@ -368,6 +412,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--live",
         action="store_true",
         help="Call real Sarvam APIs. Requires SARVAM_API_KEY.",
+    )
+    parser.add_argument(
+        "--audio-live",
+        action="store_true",
+        help="Feed cached Indic WAVs through saaras:v4 STT. Requires SARVAM_API_KEY unless --mock.",
     )
     parser.add_argument(
         "--debias",
@@ -387,14 +436,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     load_dotenv()
     api_key = os.getenv("SARVAM_API_KEY", "").strip()
-    mock = bool(args.mock or args.dry_run or (not args.live and not api_key))
-    if args.live:
-        mock = False
+    mock = bool(args.mock or args.dry_run or (not args.live and not args.audio_live and not api_key))
+    if args.live or args.audio_live:
+        mock = bool(args.mock or args.dry_run)
     if not mock and not api_key:
         log.error("SARVAM_API_KEY is not set. Export it, put it in .env, or pass --mock.")
         return 2
 
-    payload = asyncio.run(run_compare(mock, args.debias, api_key, language=args.language))
+    payload = asyncio.run(
+        run_compare(
+            mock,
+            args.debias,
+            api_key,
+            language=args.language,
+            audio_live=bool(args.audio_live),
+        )
+    )
     RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     print(f"\nWrote {RESULTS_PATH}")

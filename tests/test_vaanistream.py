@@ -332,6 +332,12 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert payload["vaanistream_v5"]["summary"]["vad_ms"]["p50"] == 90
     assert payload["vaanistream_v5"]["summary"]["false_early_commit_rate"] == 0
     assert set(payload["vaanistream_v5"]["summary"]["by_language"]) == set(language_codes())
+    v6 = payload["vaanistream_v6"]["summary"]["ttfa_ms"]["p50"]
+    assert v6 is not None
+    assert payload["vaanistream_v6"]["summary"]["vad_ms"]["p50"] == 90
+    assert payload["vaanistream_v6"]["summary"]["false_early_commit_rate"] == 0
+    assert "prefix_drift_cancels" in payload["vaanistream_v6"]["summary"]
+    assert set(payload["vaanistream_v6"]["summary"]["by_language"]) == set(language_codes())
     assert "pareto" in payload
 
 
@@ -343,10 +349,11 @@ def test_health_and_demo_routes() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.6.0"
+    assert body["version"] == "0.7.0"
     assert "vaanistream_v3" in body["modes"]
     assert "vaanistream_v4" in body["modes"]
     assert "vaanistream_v5" in body["modes"]
+    assert "vaanistream_v6" in body["modes"]
     assert "hi-IN" in body["languages"]
     assert "od-IN" in body["languages"]
     assert body["replay"] is True
@@ -357,6 +364,7 @@ def test_health_and_demo_routes() -> None:
     assert "v3 Gated TTS" in index.text
     assert "v4 Micro+Fast EOT" in index.text
     assert "v5 Adaptive WS" in index.text
+    assert "v6 Pre-silence" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
     assert len(langs.json()["languages"]) == 10
@@ -365,14 +373,15 @@ def test_health_and_demo_routes() -> None:
     assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
     runtime = client.get("/api/runtime")
     assert runtime.json()["replay"] is True
-    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v5"})
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v6"})
     assert demo.status_code == 200
     demo_body = demo.json()
     assert demo_body["replay"] is True
     assert demo_body["telemetry"]["language"] == "kn-IN"
     assert demo_body["telemetry"]["eot_confirmed"] is True
-    assert demo_body["telemetry"]["mode"] == "vaanistream_v5"
+    assert demo_body["telemetry"]["mode"] == "vaanistream_v6"
     assert demo_body["telemetry"]["vad_ms"] == 90
+    assert demo_body["telemetry"]["prefill_lead_ms"] == 180
 
 
 @pytest.mark.asyncio
@@ -638,4 +647,116 @@ async def test_v5_zero_false_early_commits_on_all_hesitations() -> None:
         assert telemetry.speculative_cancels == 1, prompt["id"]
         assert telemetry.eot_confirmed is False, prompt["id"]
         assert telemetry.reply is None, prompt["id"]
+    await pipeline.aclose()
+
+
+def test_prefix_guard_and_compact_v6_prompt() -> None:
+    from vaanistream.config import SYSTEM_PROMPT, V6_SYSTEM_PROMPT
+    from vaanistream.prefix_guard import prefix_holds, stable_partial
+
+    partial = stable_partial("Bhai Redis aur Memcached mein kya difference hai?")
+    assert partial != "Bhai Redis aur Memcached mein kya difference hai?"
+    assert prefix_holds(partial, "Bhai Redis aur Memcached mein kya difference hai?")
+    assert prefix_holds(partial, partial + " short mein batao")
+    assert not prefix_holds(partial, "Kal subah cab book karni hai airport ke liye.")
+    assert len(V6_SYSTEM_PROMPT) < len(SYSTEM_PROMPT)
+    assert V6_SYSTEM_PROMPT.startswith("Voice reply.")
+
+
+@pytest.mark.asyncio
+async def test_v6_presilence_prefill_starts_before_final_transcript() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V6)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"), on_event=on_event)
+    types = [event["type"] for event in events]
+    assert telemetry.mode == "vaanistream_v6"
+    assert telemetry.eot_confirmed is True
+    assert telemetry.prefill_lead_ms == 180
+    assert telemetry.speculative_prefix
+    assert telemetry.prefix_drift_cancels == 0
+    assert "presilence_prefill" in types
+    assert types.index("presilence_prefill") < types.index("transcript")
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v6_prefix_drift_cancels_and_reissues() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V6)
+
+    async def drifted(pcm, language_code="hi-IN", mode="codemix"):
+        return {
+            "transcript": "Kal subah 9 baje ke liye ek cab book karni hai airport ke liye.",
+            "language_code": language_code,
+            "latency_ms": 12.0,
+        }
+
+    assert pipeline.mock is not None
+    pipeline.mock.transcribe = drifted  # type: ignore[method-assign]
+    pcm = speech_pause_pcm(speech_ms=400, pause_ms=200)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_turn(
+        pcm=pcm,
+        transcript_hint="Bhai Redis aur Memcached mein kya difference hai? Short mein batao.",
+        prompt_id="hi-IN-eot-booking",
+        language="hi-IN",
+        skip_stt=False,
+        kind="eot",
+        expected_eot=True,
+        on_event=on_event,
+    )
+    assert telemetry.prefix_drift_cancels == 1
+    assert any(event["type"] == "prefix_drift" for event in events)
+    assert telemetry.eot_confirmed is True
+    assert telemetry.reply
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_audio_live_mock_measures_stt(tmp_path: Path) -> None:
+    from vaanistream.audio_cache import ensure_prompt_audio
+
+    prompt = prompt_by_id("hi-IN-eot-redis")
+    pcm = await ensure_prompt_audio(prompt, cache_dir=tmp_path, mock=True)
+    assert pcm is not None
+    assert (tmp_path / "hi-IN-eot-redis.wav").exists()
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V6)
+
+    async def fake_stt(audio, language_code="hi-IN", mode="codemix"):
+        return {"transcript": prompt["text"], "language_code": language_code, "latency_ms": 410.0}
+
+    assert pipeline.mock is not None
+    pipeline.mock.transcribe = fake_stt  # type: ignore[method-assign]
+    telemetry = await pipeline.run_turn(
+        pcm=pcm,
+        transcript_hint=prompt["text"],
+        prompt_id=prompt["id"],
+        language="hi-IN",
+        skip_stt=False,
+        kind="eot",
+        expected_eot=True,
+    )
+    assert telemetry.stt_ms == 410.0
+    assert telemetry.transcript == prompt["text"]
+    assert telemetry.eot_confirmed is True
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v6_zero_false_early_commits_on_all_hesitations() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V6)
+    for code in language_codes():
+        prompt = next(item for item in hesitation_prompts(code))
+        telemetry = await pipeline.run_prompt_turn(prompt)
+        assert telemetry.false_early_commit is False, prompt["id"]
+        assert telemetry.eot_confirmed is False, prompt["id"]
+        assert telemetry.reply is None, prompt["id"]
+        assert telemetry.speculative_cancels >= 1, prompt["id"]
     await pipeline.aclose()
