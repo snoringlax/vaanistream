@@ -154,7 +154,7 @@
     .seg.tts { background: #c4513a; }
     .seg.overlap { background: repeating-linear-gradient(45deg, #3ecf8e, #3ecf8e 6px, #1f7a52 6px, #1f7a52 12px); }
     .table-wrap { overflow-x: auto; max-width: 100%; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 640px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
     main > section { min-width: 0; }
     th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: right; }
     th:first-child, td:first-child { text-align: left; }
@@ -177,7 +177,8 @@
       <button data-mode="naive" id="modeNaive">Naive</button>
       <button data-mode="vaanistream_v1" id="modeV1">v1 Serial</button>
       <button data-mode="vaanistream_v2" id="modeV2">v2 Speculative</button>
-      <button data-mode="vaanistream_v3" id="modeV3" class="active">v3 Gated TTS</button>
+      <button data-mode="vaanistream_v3" id="modeV3">v3 Gated TTS</button>
+      <button data-mode="vaanistream_v4" id="modeV4" class="active">v4 Micro+Fast EOT</button>
     </div>
     <div class="replay" id="runtimeBadge">Replay/Demo</div>
     <div class="badge" id="ttfaBadge">live TTFA: —</div>
@@ -201,12 +202,12 @@
       <div class="events" id="eventLog"></div>
     </section>
     <section>
-      <h2>4-MODE WATERFALL · NAIVE vs V1 vs V2 vs V3 GATED TTS</h2>
+      <h2>5-MODE WATERFALL · NAIVE vs V1 vs V2 vs V3 vs V4</h2>
       <div class="gauge-wrap">
         <div class="gauge" id="ttfaGauge"><span id="gaugeValue">—</span></div>
         <div>
           <div class="bar-label" id="gaugeCaption">TTFA gauge fills as the active mode reports first audio.</div>
-          <div class="note">v2/v3 overlap is the striped Prism window. v3 starts TTS before Prism returns and holds audio until EOT confirm. Hesitation cancels LLM+TTS and counts wasted tokens and TTS chars.</div>
+          <div class="note">v4 takes a local EOT fast path on obvious terminal turns and flushes 4-6 word micro-chunks. Ambiguous turns keep v3 Prism+TTS overlap. Hesitation must not take the fast path.</div>
         </div>
       </div>
       <div class="bar-wrap">
@@ -225,26 +226,30 @@
         <div class="bar-label" id="v3Label">v3 gated speculative TTS: —</div>
         <div class="bar" id="v3Bar"></div>
       </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v4Label">v4 micro-chunk + fast EOT: —</div>
+        <div class="bar" id="v4Bar"></div>
+      </div>
       <h2>PER-STAGE NUMBERS</h2>
       <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>stage</th><th>naive p50</th><th>v1 p50</th><th>v2 p50</th><th>v3 p50</th><th>naive p95</th><th>v1 p95</th><th>v2 p95</th><th>v3 p95</th></tr>
+          <tr><th>stage</th><th>naive p50</th><th>v1 p50</th><th>v2 p50</th><th>v3 p50</th><th>v4 p50</th><th>naive p95</th><th>v1 p95</th><th>v2 p95</th><th>v3 p95</th><th>v4 p95</th></tr>
         </thead>
         <tbody id="stageTable">
-          <tr><td colspan="9">Run a turn or the 4-way benchmark to fill this table.</td></tr>
+          <tr><td colspan="11">Run a turn or the 5-way benchmark to fill this table.</td></tr>
         </tbody>
       </table>
       </div>
       <div class="row" style="margin-top:12px">
-        <button class="action ghost" id="benchBtn">Run 4-way bench</button>
+        <button class="action ghost" id="benchBtn">Run 5-way bench</button>
         <button class="action ghost" id="exportBtn">Export JSON</button>
       </div>
     </section>
   </main>
   <script>
     const state = {
-      mode: "vaanistream_v3",
+      mode: "vaanistream_v4",
       language: "hi-IN",
       ws: null,
       micOn: false,
@@ -252,7 +257,7 @@
       processor: null,
       source: null,
       stream: null,
-      lastTelemetry: { naive: null, vaanistream_v1: null, vaanistream_v2: null, vaanistream_v3: null },
+      lastTelemetry: { naive: null, vaanistream_v1: null, vaanistream_v2: null, vaanistream_v3: null, vaanistream_v4: null },
       lastBench: null,
       playback: null,
       replay: true,
@@ -290,6 +295,7 @@
       $("modeV1").classList.toggle("active", mode === "vaanistream_v1");
       $("modeV2").classList.toggle("active", mode === "vaanistream_v2");
       $("modeV3").classList.toggle("active", mode === "vaanistream_v3");
+      $("modeV4").classList.toggle("active", mode === "vaanistream_v4");
       send({ type: "set_mode", mode });
     }
 
@@ -333,7 +339,7 @@
       ];
       for (const [name, value] of stages) {
         const seg = document.createElement("div");
-        const overlap = name === "prism" && (tel.mode === "vaanistream_v2" || tel.mode === "vaanistream_v3");
+        const overlap = name === "prism" && (tel.mode === "vaanistream_v2" || tel.mode === "vaanistream_v3" || (tel.mode === "vaanistream_v4" && !tel.fast_path));
         seg.className = `seg ${overlap ? "overlap" : name}`;
         const width = Math.max(2, ((value || 0) / maxMs) * 100);
         seg.style.width = `${width}%`;
@@ -359,7 +365,8 @@
       const v1 = state.lastTelemetry.vaanistream_v1;
       const v2 = state.lastTelemetry.vaanistream_v2;
       const v3 = state.lastTelemetry.vaanistream_v3;
-      const maxMs = Math.max(400, naive?.ttfa_ms || 0, v1?.ttfa_ms || 0, v2?.ttfa_ms || 0, v3?.ttfa_ms || 0, 5200);
+      const v4 = state.lastTelemetry.vaanistream_v4;
+      const maxMs = Math.max(400, naive?.ttfa_ms || 0, v1?.ttfa_ms || 0, v2?.ttfa_ms || 0, v3?.ttfa_ms || 0, v4?.ttfa_ms || 0, 5200);
       $("naiveLabel").textContent = naive ? `Naive sequential: ${Number(naive.ttfa_ms).toFixed(1)} ms TTFA` : "Naive sequential: —";
       $("v1Label").textContent = v1 ? `v1 serial Prism + clause TTS: ${Number(v1.ttfa_ms).toFixed(1)} ms TTFA` : "v1 serial Prism + clause TTS: —";
       $("v2Label").textContent = v2
@@ -372,10 +379,16 @@
           (v3.tts_wait_after_eot_ms != null ? ` · TTS wait after EOT ${Number(v3.tts_wait_after_eot_ms).toFixed(0)} ms` : "") +
           (v3.speculative_cancels ? ` · wasted tokens ${v3.wasted_tokens} · wasted TTS chars ${v3.wasted_tts_chars}` : "")
         : "v3 gated speculative TTS: —";
+      $("v4Label").textContent = v4
+        ? `v4 micro-chunk + fast EOT: ${v4.ttfa_ms == null ? "cancelled" : Number(v4.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v4.fast_path ? " · fast path" : " · prism route") +
+          (v4.speculative_cancels ? ` · wasted tokens ${v4.wasted_tokens} · wasted TTS chars ${v4.wasted_tts_chars}` : "")
+        : "v4 micro-chunk + fast EOT: —";
       renderBar($("naiveBar"), naive, maxMs);
       renderBar($("v1Bar"), v1, maxMs);
       renderBar($("v2Bar"), v2, maxMs);
       renderBar($("v3Bar"), v3, maxMs);
+      renderBar($("v4Bar"), v4, maxMs);
       if (tel.ttfa_ms != null) {
         $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${mode})`;
         setGauge(tel.ttfa_ms, mode);
@@ -399,20 +412,23 @@
         const v1 = payload.vaanistream_v1.summary[key];
         const v2 = payload.vaanistream_v2.summary[key];
         const v3 = payload.vaanistream_v3.summary[key];
+        const v4 = payload.vaanistream_v4.summary[key];
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v1.p50)}</td><td>${fmt(v2.p50)}</td><td>${fmt(v3.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v1.p95)}</td><td>${fmt(v2.p95)}</td><td>${fmt(v3.p95)}</td>`;
+        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v1.p50)}</td><td>${fmt(v2.p50)}</td><td>${fmt(v3.p50)}</td><td>${fmt(v4.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v1.p95)}</td><td>${fmt(v2.p95)}</td><td>${fmt(v3.p95)}</td><td>${fmt(v4.p95)}</td>`;
         body.appendChild(tr);
       }
       const naiveTurn = (payload.naive.turns || []).find((t) => t.kind !== "hesitation");
       const v1Turn = (payload.vaanistream_v1.turns || []).find((t) => t.kind !== "hesitation");
       const v2Turn = (payload.vaanistream_v2.turns || []).find((t) => t.kind !== "hesitation");
       const v3Turn = (payload.vaanistream_v3.turns || []).find((t) => t.kind !== "hesitation");
+      const v4Turn = (payload.vaanistream_v4.turns || []).find((t) => t.kind !== "hesitation");
       if (naiveTurn) state.lastTelemetry.naive = naiveTurn;
       if (v1Turn) state.lastTelemetry.vaanistream_v1 = v1Turn;
       if (v2Turn) state.lastTelemetry.vaanistream_v2 = v2Turn;
       if (v3Turn) state.lastTelemetry.vaanistream_v3 = v3Turn;
-      if (v3Turn) renderTelemetry(v3Turn);
-      logEvent(`bench v3 cancel_rate=${payload.vaanistream_v3.summary.speculative_cancel_rate} wasted_tokens=${payload.vaanistream_v3.summary.wasted_tokens} wasted_tts_chars=${payload.vaanistream_v3.summary.wasted_tts_chars}`);
+      if (v4Turn) state.lastTelemetry.vaanistream_v4 = v4Turn;
+      if (v4Turn) renderTelemetry(v4Turn);
+      logEvent(`bench v4 fast_path_rate=${payload.vaanistream_v4.summary.fast_path_rate} false_early=${payload.vaanistream_v4.summary.false_early_commit_rate} wasted_tts_chars=${payload.vaanistream_v4.summary.wasted_tts_chars}`);
     }
 
     function fmt(value) {
@@ -465,8 +481,25 @@
           `Prism gate: end_of_turn=${msg.end_of_turn}  lang=${msg.language}  interrupt=${msg.interrupt}  ${msg.latency_ms} ms  source=${msg.source}  complete=${msg.complete}`;
         return;
       }
+      if (msg.type === "local_eot") {
+        logEvent(`local EOT confidence=${msg.confidence} fast_path=${msg.fast_path} reason=${msg.reason}`);
+        return;
+      }
+      if (msg.type === "fast_path") {
+        $("prismBox").textContent = `Fast path: skipped Prism · confidence=${msg.confidence} · ${msg.reason}`;
+        logEvent("v4 fast path: Prism skipped");
+        return;
+      }
+      if (msg.type === "prism_route") {
+        logEvent(`v4 routed to Prism: ${msg.reason}`);
+        return;
+      }
+      if (msg.type === "micro_chunk") {
+        logEvent(`micro-chunk: ${msg.text}`);
+        return;
+      }
       if (msg.type === "speculative_start") {
-        logEvent("v2: Prism + speculative LLM prefill started together");
+        logEvent(`${state.mode}: Prism + speculative LLM prefill started together`);
         $("botText").textContent = "";
         return;
       }
@@ -484,7 +517,7 @@
         return;
       }
       if (msg.type === "speculative_tts_start") {
-        logEvent(`v3 speculative TTS start (gated=${msg.gated}): ${msg.clause}`);
+        logEvent(`${state.mode} speculative TTS start (gated=${msg.gated}): ${msg.clause}`);
         return;
       }
       if (msg.type === "playback_gate_open") {
@@ -601,6 +634,7 @@
     $("modeV1").onclick = () => setMode("vaanistream_v1");
     $("modeV2").onclick = () => setMode("vaanistream_v2");
     $("modeV3").onclick = () => setMode("vaanistream_v3");
+    $("modeV4").onclick = () => setMode("vaanistream_v4");
     $("langSelect").onchange = (ev) => {
       state.language = ev.target.value;
       send({ type: "set_language", language: state.language });

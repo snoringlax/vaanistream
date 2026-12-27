@@ -21,12 +21,23 @@ When local VAD hears a 180 ms pause:
 
 - **v2** starts Prism and speculative `sarvam-105b` together, buffers tokens, then starts TTS only after Prism confirms EOT.
 - **v3** does the same LLM/Prism overlap, and as soon as the first clause exists it starts `bulbul:v4-flash` **behind a playback gate**. If Prism confirms, the already-synthesized audio is released immediately. If Prism rejects, or the user barges in, LLM and TTS are cancelled, gated audio is discarded, and the turn records `wasted_tokens` and `wasted_tts_chars`.
+- **v4** adds two more cuts. A local EOT scorer takes a **fast path** when the transcript has terminal punctuation, a real pause, and no trailing hesitation marker, and skips the Prism HTTP call. TTS then flushes the first **4-6 words** as a micro-chunk instead of waiting for a full clause. Ambiguous turns stay on the v3 Prism path, still with speculative LLM+TTS overlap, but using micro-chunks.
 
 v2 TTFA is `vad + stt + max(prism, llm_ttft) + tts_ttfb`. That still waits a full TTS TTFB after Prism whenever first token arrives before Prism returns.
 
 v3 TTFA is `vad + stt + max(prism, first_clause + tts_ttfb)`. TTS wait after EOT confirm is `max(0, first_clause + tts_ttfb - prism)`. On the Day 2 live numbers that cuts the post-Prism TTS wait from 1298.8 ms to about 702 ms.
 
-The cost is wasted TTS on hesitation turns. The 4-way bench prints that Pareto directly: TTFA vs cancel rate vs wasted tokens vs wasted TTS chars.
+v4 fast-path TTFA is `vad + stt + local_eot + first_micro_chunk + micro_tts`. Hesitation fixtures must never take the fast path. The 5-way bench reports `fast_path_rate`, `prism_calls_saved`, `false_early_commit_rate`, wasted tokens, and wasted TTS chars.
+
+## Mock progression
+
+| Mode | TTFA p50 | TTFA p95 | TTS wait after EOT |
+| --- | --- | --- | --- |
+| Naive | 5046.4 ms | 5092.3 ms | 3177.7 ms |
+| v1 serial | 3975.4 ms | 4028.5 ms | 1314.1 ms |
+| v2 speculative | 3241.8 ms | 3279.6 ms | 1314.1 ms |
+| v3 gated TTS | 2653.0 ms | 2698.9 ms | 725.3 ms |
+| v4 micro + fast EOT | 1667.1 ms | 1713.0 ms | 633.3 ms |
 
 `--mock` uses the Day 2 live stage times so the bench can run offline with the same shape as the public API.
 
@@ -58,7 +69,7 @@ python baseline_benchmark.py --dry-run
 python baseline_benchmark.py
 ```
 
-4-way bench:
+5-way bench:
 
 ```bash
 python3 benchmark_compare.py --mock
@@ -66,7 +77,7 @@ python3 benchmark_compare.py --live
 python3 benchmark_compare.py --mock --language ta-IN
 ```
 
-`--mock` needs no API key. `--live` needs `SARVAM_API_KEY`. Both write `results/compare.json` and print p50/p95 TTFA, Prism overlap savings, TTS wait after EOT confirm, speculative cancel rate, wasted tokens, wasted TTS chars, and a per-language TTFA table.
+`--mock` needs no API key. `--live` needs `SARVAM_API_KEY`. Both write `results/compare.json` and print TTFA p50/p95, delta vs naive, TTS wait after EOT, fast-path rate, hesitation cancel accuracy, wasted tokens, wasted TTS chars, and a per-language TTFA table.
 
 Local UI:
 
@@ -77,7 +88,7 @@ python3 server.py
 
 Without `SARVAM_API_KEY` the server stays in **Replay/Demo** mode and labels itself that way. Set `SARVAM_API_KEY` and the same process switches to live Sarvam APIs.
 
-The page has a 4-mode toggle (Naive / v1 Serial / v2 Speculative / v3 Gated TTS), a TTFA gauge, a 10-language selector, EOT and hesitation presets, mic capture, barge-in with cancel-latency ack, and the 4-way bench.
+The page has a 5-mode toggle (Naive / v1 / v2 / v3 / v4), a TTFA gauge, a 10-language selector, EOT and hesitation presets, mic capture, barge-in with cancel-latency ack, and the 5-way bench.
 
 Health check: `GET /health`. Runtime label: `GET /api/runtime`. Languages: `GET /api/languages`. Demo turn: `GET /api/demo`. Voice socket: `/ws/voice`.
 
@@ -107,6 +118,6 @@ CI runs the same two commands on push and pull request.
 | --- | --- | --- |
 | 1 | Dec 25 | Naive sequential baseline (`baseline_benchmark.py`) |
 | 2 | Dec 26 | Local VAD, Prism end-of-turn, streaming pipeline, comparison UI |
-| 3 | Dec 27 | Speculative parallel Prism+LLM, gated TTS v3, 10 languages, 4-way bench, Docker |
+| 3 | Dec 27 | Speculative v2-v4, hybrid EOT fast path, micro-chunk TTS, 10 languages, 5-way bench |
 | 4 | Dec 28 | 50-clip Hinglish/regional benchmark suite |
 | 5 | Dec 29 | Polish and demo |

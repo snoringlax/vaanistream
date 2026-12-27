@@ -1,4 +1,4 @@
-"""Naive sequential, VaaniStream v1 serial, v2 speculative, and v3 gated TTS."""
+"""Naive sequential and VaaniStream v1-v4 voice pipelines."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from typing import Any, AsyncIterator, Callable
 import numpy as np
 
 from vaanistream.audio import speech_pause_pcm, tone_wav_bytes
-from vaanistream.chunker import ClauseChunker, split_clauses
+from vaanistream.chunker import ClauseChunker, MicroChunker, split_clauses
+from vaanistream.eot_fastpath import score_eot_fastpath
 from vaanistream.clients import SarvamClients
 from vaanistream.config import (
     LANGUAGE_TO_TTS,
@@ -39,6 +40,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V1 = "vaanistream_v1"
     VAANISTREAM_V2 = "vaanistream_v2"
     VAANISTREAM_V3 = "vaanistream_v3"
+    VAANISTREAM_V4 = "vaanistream_v4"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -48,6 +50,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v4":
+            return cls.VAANISTREAM_V4
         if canonical == "vaanistream_v3":
             return cls.VAANISTREAM_V3
         if canonical == "vaanistream_v2":
@@ -67,6 +71,8 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V4:
+        key = "vaanistream_v4"
     elif parsed == PipelineMode.VAANISTREAM_V3:
         key = "vaanistream_v3"
     elif parsed == PipelineMode.VAANISTREAM_V2:
@@ -82,7 +88,7 @@ class VoicePipeline:
         api_key: str | None = None,
         dry_run: bool = False,
         debias: bool = False,
-        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V3,
+        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V4,
         mock: bool | None = None,
         pool: HttpPool | None = None,
     ) -> None:
@@ -118,6 +124,8 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V4:
+            return "vaanistream_v4"
         if self.mode == PipelineMode.VAANISTREAM_V3:
             return "vaanistream_v3"
         if self.mode == PipelineMode.VAANISTREAM_V2:
@@ -268,6 +276,20 @@ class VoicePipeline:
                     transcript, prompt_id, tts_lang, index, emit
                 )
                 telemetry.clauses = [reply] if reply else []
+            elif self.mode == PipelineMode.VAANISTREAM_V4:
+                result = await self._v4_reply(
+                    transcript, prompt_id, tts_lang, language, index, emit, telemetry
+                )
+                if result is None:
+                    telemetry.total_ms = (time.perf_counter() - wall_started) * 1000.0
+                    if self.dry_run:
+                        telemetry.total_ms = dry_run_timings(self.mode, index).get(
+                            "prism_ms", 1.2
+                        ) or 1.2
+                    await emit({"type": "telemetry", **telemetry.to_dict()})
+                    return telemetry
+                reply, llm_ttft, tts_ttfb, audio_payload, clauses = result
+                telemetry.clauses = clauses
             elif self.mode == PipelineMode.VAANISTREAM_V3:
                 result = await self._speculative_v3_reply(
                     transcript, prompt_id, tts_lang, language, index, emit, telemetry
@@ -337,6 +359,16 @@ class VoicePipeline:
         prism = telemetry.prism_ms or 0.0
         llm = telemetry.llm_ttft_ms or 0.0
         tts = telemetry.tts_ttfb_ms or 0.0
+        if self.mode == PipelineMode.VAANISTREAM_V4:
+            local_ms = 1.2
+            if telemetry.fast_path:
+                telemetry.prism_overlap_ms = 0.0
+                telemetry.tts_wait_after_eot_ms = tts
+                return vad + stt + local_ms + llm + tts
+            telemetry.prism_overlap_ms = min(prism, llm)
+            tts_ready = llm + tts
+            telemetry.tts_wait_after_eot_ms = max(0.0, tts_ready - prism)
+            return vad + stt + max(prism, tts_ready)
         if self.mode == PipelineMode.VAANISTREAM_V3:
             telemetry.prism_overlap_ms = min(prism, llm)
             first_clause_ms = llm
@@ -479,7 +511,7 @@ class VoicePipeline:
             llm_ttft,
         )
 
-    async def _speculative_v3_reply(
+    async def _v4_reply(
         self,
         transcript: str,
         prompt_id: str | None,
@@ -489,13 +521,167 @@ class VoicePipeline:
         emit: EventCallback,
         telemetry: TurnTelemetry,
     ) -> tuple[str, float, float, dict[str, Any] | None, list[str]] | None:
+        local = score_eot_fastpath(
+            transcript,
+            pause_ms=float(telemetry.vad_ms or SHORT_PAUSE_MS),
+            language=language,
+            energy_drop=True,
+        )
+        telemetry.local_eot = local.to_dict()
+        await emit({"type": "local_eot", **local.to_dict()})
+
+        if local.fast_path:
+            telemetry.fast_path = True
+            telemetry.prism_called = False
+            telemetry.prism_calls_saved = 1
+            telemetry.prism_ms = 0.0
+            telemetry.eot_confirmed = True
+            telemetry.speculative = False
+            # A hesitation fixture must never take this path.
+            if self._expected_eot is False:
+                telemetry.false_early_commit = True
+            await emit({"type": "fast_path", "reason": local.reason, "confidence": local.confidence})
+            return await self._fast_micro_reply(
+                transcript, prompt_id, tts_lang, index, emit, telemetry
+            )
+
+        telemetry.fast_path = False
+        telemetry.prism_called = True
+        telemetry.prism_calls_saved = 0
+        await emit({"type": "prism_route", "reason": local.reason})
+        return await self._speculative_v3_reply(
+            transcript,
+            prompt_id,
+            tts_lang,
+            language,
+            index,
+            emit,
+            telemetry,
+            micro=True,
+        )
+
+    async def _fast_micro_reply(
+        self,
+        transcript: str,
+        prompt_id: str | None,
+        tts_lang: str,
+        index: int,
+        emit: EventCallback,
+        telemetry: TurnTelemetry,
+    ) -> tuple[str, float, float, dict[str, Any] | None, list[str]]:
+        chunker = MicroChunker()
+        chunks: list[str] = []
+        reply_parts: list[str] = []
+        first_audio: dict[str, Any] | None = None
+        llm_ttft: float | None = None
+        tts_ttfb: float | None = None
+        tts_queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+        async def speak_chunk(chunk: str, first: bool) -> dict[str, Any] | None:
+            nonlocal tts_ttfb
+            await emit({"type": "micro_chunk", "text": chunk, "first": first})
+            payload = None
+            async for item in self._tts_stream(chunk, tts_lang, index, first):
+                if self._cancel.is_set():
+                    raise asyncio.CancelledError
+                if item.get("first") and item.get("ttfb_ms") is not None and tts_ttfb is None:
+                    tts_ttfb = float(item["ttfb_ms"])
+                    if self.dry_run:
+                        tts_ttfb = dry_run_timings(self.mode, index)["tts_ttfb_ms"]
+                audio_b64 = item.get("audio_b64")
+                raw = item.get("audio_bytes")
+                if raw:
+                    audio_b64 = base64.b64encode(raw).decode("ascii")
+                if audio_b64:
+                    payload = {
+                        "type": "audio",
+                        "first": bool(item.get("first") and first),
+                        "codec": item.get("codec") or "wav",
+                        "data": audio_b64,
+                        "clause": chunk,
+                    }
+                    await emit(payload)
+            return payload
+
+        async def worker() -> None:
+            nonlocal first_audio
+            pending: asyncio.Task[Any] | None = None
+            first = True
+            while True:
+                chunk = await tts_queue.get()
+                if chunk is None:
+                    if pending is not None:
+                        audio = await pending
+                        if first_audio is None:
+                            first_audio = audio
+                    break
+                next_task = asyncio.create_task(speak_chunk(chunk, first=first and first_audio is None))
+                self._track(next_task)
+                if pending is not None:
+                    audio = await pending
+                    if first_audio is None:
+                        first_audio = audio
+                pending = next_task
+                first = False
+
+        self._assistant_speaking = True
+        self.vad.set_assistant_speaking(True)
+        play = asyncio.create_task(worker())
+        self._track(play)
+        try:
+            async for item in self._llm_stream(transcript, prompt_id, index):
+                if self._cancel.is_set():
+                    raise asyncio.CancelledError
+                token = item.get("token") or ""
+                if item.get("ttft_ms") is not None and llm_ttft is None:
+                    llm_ttft = float(item["ttft_ms"])
+                    if self.dry_run:
+                        llm_ttft = dry_run_timings(self.mode, index)["llm_ttft_ms"]
+                if not token:
+                    continue
+                reply_parts.append(token)
+                await emit({"type": "llm_token", "text": token})
+                for chunk in chunker.push(token):
+                    chunks.append(chunk)
+                    telemetry.micro_chunks = list(chunks)
+                    await tts_queue.put(chunk)
+            for chunk in chunker.flush():
+                chunks.append(chunk)
+                telemetry.micro_chunks = list(chunks)
+                await tts_queue.put(chunk)
+            await tts_queue.put(None)
+            await play
+            reply = "".join(reply_parts).strip()
+            timings = dry_run_timings(self.mode, index) if self.dry_run else None
+            return (
+                reply,
+                (timings["llm_ttft_ms"] if timings else (llm_ttft or 0.0)),
+                (timings["tts_ttfb_ms"] if timings else (tts_ttfb or 0.0)),
+                first_audio,
+                chunks,
+            )
+        finally:
+            self._assistant_speaking = False
+            self.vad.set_assistant_speaking(False)
+
+    async def _speculative_v3_reply(
+        self,
+        transcript: str,
+        prompt_id: str | None,
+        tts_lang: str,
+        language: str,
+        index: int,
+        emit: EventCallback,
+        telemetry: TurnTelemetry,
+        micro: bool = False,
+    ) -> tuple[str, float, float, dict[str, Any] | None, list[str]] | None:
         telemetry.speculative = True
         self._playback_gate_open = False
         self._gated_audio = []
         buffer: list[dict[str, Any]] = []
         reply_parts: list[str] = []
         clauses: list[str] = []
-        chunker = ClauseChunker()
+        chunker: ClauseChunker | MicroChunker = MicroChunker() if micro else ClauseChunker()
         llm_ttft: float | None = None
         tts_ttfb: float | None = None
         first_audio: dict[str, Any] | None = None

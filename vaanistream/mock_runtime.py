@@ -40,6 +40,17 @@ def mock_stage_timings(mode: str, index: int = 0) -> dict[str, float]:
         ttfa_ms = vad_ms + prism_ms + stt_ms + llm_ttft_ms + tts_ttfb_ms
         overlap_ms = 0.0
         tts_wait_after_eot_ms = tts_ttfb_ms
+    elif canonical == "vaanistream_v4":
+        base = MOCK_LIVE["vaanistream_v4"]
+        vad_ms = float(base["vad_ms"])
+        prism_ms = float(base["prism_ms"])
+        stt_ms = float(base["stt_ms"]) + j
+        llm_ttft_ms = float(base["llm_micro_ms"]) + j
+        tts_ttfb_ms = float(base["tts_ttfb_ms"]) + j
+        # Fast path skips Prism. First audio is the first 4-6 word micro-chunk.
+        ttfa_ms = vad_ms + stt_ms + float(base["local_eot_ms"]) + llm_ttft_ms + tts_ttfb_ms
+        overlap_ms = 0.0
+        tts_wait_after_eot_ms = tts_ttfb_ms
     elif canonical == "vaanistream_v3":
         base = MOCK_LIVE["vaanistream_v3"]
         vad_ms = float(base["vad_ms"])

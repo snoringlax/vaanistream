@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four-way latency bench: naive vs VaaniStream v1, v2, and v3.
+"""Five-way latency bench: naive vs VaaniStream v1, v2, v3, and v4.
 
 Naive waits for 600 ms of silence, then runs STT, a full LLM completion, and
 full-utterance TTS. v1 scores Prism on the serial path. v2 overlaps Prism with
@@ -37,8 +37,9 @@ MODES = (
     PipelineMode.VAANISTREAM_V1,
     PipelineMode.VAANISTREAM_V2,
     PipelineMode.VAANISTREAM_V3,
+    PipelineMode.VAANISTREAM_V4,
 )
-MODE_KEYS = ("naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3")
+MODE_KEYS = ("naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3", "vaanistream_v4")
 
 
 def percentile(values: list[float], q: float) -> float | None:
@@ -75,6 +76,22 @@ def summarize(turns: list[dict[str, Any]], eot_only: bool = True) -> dict[str, A
     summary["speculative_cancels"] = cancels
     summary["wasted_tokens"] = wasted
     summary["wasted_tts_chars"] = wasted_tts
+    fast_turns = sum(1 for turn in turns if turn.get("fast_path"))
+    saved = sum(int(turn.get("prism_calls_saved") or 0) for turn in turns)
+    false_commits = sum(1 for turn in turns if turn.get("false_early_commit"))
+    hesitation_ok = sum(
+        1
+        for turn in hesitation
+        if not turn.get("fast_path") and (turn.get("cancelled") or turn.get("speculative_cancels"))
+    )
+    summary["fast_path_rate"] = round(fast_turns / max(1, len(turns)), 4)
+    summary["prism_calls_saved"] = saved
+    summary["false_early_commit_rate"] = (
+        0.0 if not hesitation else round(false_commits / len(hesitation), 4)
+    )
+    summary["hesitation_cancel_accuracy"] = (
+        None if not hesitation else round(hesitation_ok / len(hesitation), 4)
+    )
     summary["speculative_cancel_rate"] = (
         None if not hesitation else round(cancels / max(1, len(hesitation)), 4)
         if any(turn.get("speculative") for turn in turns)
@@ -108,7 +125,10 @@ def print_mode_summary(mode: str, summary: dict[str, Any]) -> None:
         f"speculative_cancels={summary['speculative_cancels']}  "
         f"wasted_tokens={summary['wasted_tokens']}  "
         f"wasted_tts_chars={summary['wasted_tts_chars']}  "
-        f"cancel_rate={summary['speculative_cancel_rate']}"
+        f"cancel_rate={summary['speculative_cancel_rate']}  "
+        f"fast_path_rate={summary['fast_path_rate']}  "
+        f"prism_saved={summary['prism_calls_saved']}  "
+        f"false_early={summary['false_early_commit_rate']}"
     )
 
 
@@ -142,22 +162,34 @@ def print_comparison(summaries: dict[str, dict[str, Any]]) -> None:
 
 
 def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
-    print("\nLatency vs waste Pareto")
-    print(f"{'mode':<18} {'ttfa p50':>10} {'cancel_rate':>12} {'wasted_tok':>12} {'wasted_tts':>12}")
+    naive_p50 = summaries["naive"]["ttfa_ms"]["p50"]
+    print("\n5-way Pareto")
+    print(
+        f"{'mode':<18} {'ttfa p50':>9} {'ttfa p95':>9} {'vs naive':>9} "
+        f"{'tts wait':>9} {'fast':>7} {'hes_acc':>8} {'w_tok':>7} {'w_tts':>7}"
+    )
     for mode in MODE_KEYS:
         summary = summaries[mode]
         ttfa = summary["ttfa_ms"]["p50"]
+        ttfa95 = summary["ttfa_ms"]["p95"]
+        wait = summary["tts_wait_after_eot_ms"]["p50"]
+        delta = None if ttfa is None or naive_p50 is None else ttfa - naive_p50
+        acc = summary.get("hesitation_cancel_accuracy")
         print(
-            f"{mode:<18} {('n/a' if ttfa is None else f'{ttfa:.1f}'):>10} "
-            f"{summary['speculative_cancel_rate']!s:>12} "
-            f"{summary['wasted_tokens']:>12} "
-            f"{summary['wasted_tts_chars']:>12}"
+            f"{mode:<18} {('n/a' if ttfa is None else f'{ttfa:.1f}'):>9} "
+            f"{('n/a' if ttfa95 is None else f'{ttfa95:.1f}'):>9} "
+            f"{('n/a' if delta is None else f'{delta:.1f}'):>9} "
+            f"{('n/a' if wait is None else f'{wait:.1f}'):>9} "
+            f"{summary.get('fast_path_rate', 0)!s:>7} "
+            f"{('n/a' if acc is None else f'{acc:.2f}'):>8} "
+            f"{summary['wasted_tokens']:>7} "
+            f"{summary['wasted_tts_chars']:>7}"
         )
 
 
 def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
     print("\nPer-language TTFA p50 (EOT turns)")
-    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10}")
+    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10}")
     for code in language_codes():
         cells = []
         for mode in MODE_KEYS:
@@ -168,12 +200,16 @@ def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
             ]
             values = [float(turn["ttfa_ms"]) for turn in lang_turns if turn.get("ttfa_ms") is not None]
             cells.append("n/a" if not values else f"{percentile(values, 50):.1f}")
-        print(f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10}")
+        print(
+            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10}"
+        )
 
 
 def mode_key(mode: PipelineMode) -> str:
     if mode == PipelineMode.NAIVE:
         return "naive"
+    if mode == PipelineMode.VAANISTREAM_V4:
+        return "vaanistream_v4"
     if mode == PipelineMode.VAANISTREAM_V3:
         return "vaanistream_v3"
     if mode == PipelineMode.VAANISTREAM_V2:
@@ -222,7 +258,7 @@ async def run_compare(
     language: str | None = None,
 ) -> dict[str, Any]:
     mock = dry_run
-    print("VaaniStream 4-way comparison: naive vs v1 vs v2 vs v3")
+    print("VaaniStream 5-way comparison: naive vs v1 vs v2 vs v3 vs v4")
     print(f"mode: {'mock' if mock else 'live'}")
     if language:
         print(f"language: {language}")
@@ -239,7 +275,7 @@ async def run_compare(
             summaries[key] = summarize(turns)
             summaries[key]["by_language"] = per_language_summary(turns)
 
-        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V3)
+        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V4)
         barge_in_ms = await run_barge_in_probe(barge_pipeline)
         await barge_pipeline.aclose()
     finally:
@@ -275,6 +311,7 @@ async def run_compare(
         "vaanistream_v1": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
         "vaanistream_v2": {"turns": by_mode["vaanistream_v2"], "summary": summaries["vaanistream_v2"]},
         "vaanistream_v3": {"turns": by_mode["vaanistream_v3"], "summary": summaries["vaanistream_v3"]},
+        "vaanistream_v4": {"turns": by_mode["vaanistream_v4"], "summary": summaries["vaanistream_v4"]},
         "vaanistream": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
         "prism_overlap_savings_ms": overlap,
         "tts_wait_after_eot_ms": tts_wait,
@@ -304,7 +341,7 @@ async def run_compare(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Compare naive, VaaniStream v1, v2, and gated v3 latency."
+        description="Compare naive, VaaniStream v1, v2, v3, and v4 latency."
     )
     parser.add_argument(
         "--mock",

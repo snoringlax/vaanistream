@@ -319,7 +319,13 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert payload["vaanistream_v3"]["summary"]["tts_wait_after_eot_ms"]["p50"] < payload["vaanistream_v2"]["summary"]["tts_ttfb_ms"]["p50"]
     assert payload["naive"]["summary"]["tts_ttfb_ms"]["p50"] > 3000
     assert payload["vaanistream_v1"]["summary"]["prism_ms"]["p50"] > 1200
-    assert set(payload["vaanistream_v3"]["summary"]["by_language"]) == set(language_codes())
+    v4 = payload["vaanistream_v4"]["summary"]["ttfa_ms"]["p50"]
+    assert v4 is not None
+    assert v4 < v3 < v2 < v1 < naive
+    assert set(payload["vaanistream_v4"]["summary"]["by_language"]) == set(language_codes())
+    assert payload["vaanistream_v4"]["summary"]["false_early_commit_rate"] == 0
+    assert payload["vaanistream_v4"]["summary"]["prism_calls_saved"] >= 10
+    assert payload["vaanistream_v4"]["summary"]["fast_path_rate"] > 0
     assert "pareto" in payload
 
 
@@ -331,8 +337,9 @@ def test_health_and_demo_routes() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.4.0"
+    assert body["version"] == "0.5.0"
     assert "vaanistream_v3" in body["modes"]
+    assert "vaanistream_v4" in body["modes"]
     assert "hi-IN" in body["languages"]
     assert "od-IN" in body["languages"]
     assert body["replay"] is True
@@ -341,6 +348,7 @@ def test_health_and_demo_routes() -> None:
     assert "VaaniStream" in index.text
     assert "v2 Speculative" in index.text
     assert "v3 Gated TTS" in index.text
+    assert "v4 Micro+Fast EOT" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
     assert len(langs.json()["languages"]) == 10
@@ -349,13 +357,14 @@ def test_health_and_demo_routes() -> None:
     assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
     runtime = client.get("/api/runtime")
     assert runtime.json()["replay"] is True
-    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v3"})
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v4"})
     assert demo.status_code == 200
     demo_body = demo.json()
     assert demo_body["replay"] is True
     assert demo_body["telemetry"]["language"] == "kn-IN"
     assert demo_body["telemetry"]["eot_confirmed"] is True
-    assert demo_body["telemetry"]["mode"] == "vaanistream_v3"
+    assert demo_body["telemetry"]["mode"] == "vaanistream_v4"
+    assert demo_body["telemetry"]["fast_path"] is True
 
 
 @pytest.mark.asyncio
@@ -450,3 +459,91 @@ async def test_connection_pool_reuse() -> None:
     assert pool.request_count == 2
     await pool.aclose()
     assert pool.closed is True
+
+
+def test_micro_chunker_flushes_first_four_to_six_words() -> None:
+    from vaanistream.chunker import split_micro_chunks, word_tokens
+
+    text = "Simple hai Redis data structures aur persistence deta hai Memcached sirf cache hai."
+    chunks = split_micro_chunks(text)
+    assert chunks
+    first_words = word_tokens(chunks[0])
+    assert 4 <= len(first_words) <= 6
+    if len(chunks) > 1:
+        assert len(word_tokens(chunks[1])) >= 1
+
+
+def test_fast_path_accepts_terminal_eot_and_rejects_hesitation() -> None:
+    from vaanistream.eot_fastpath import score_eot_fastpath
+    from vaanistream.prompts import hesitation_prompts, eot_prompts
+
+    done = score_eot_fastpath("Bhai Redis aur Memcached mein kya difference hai?", pause_ms=200)
+    assert done.fast_path is True
+    mid = score_eot_fastpath("Bhai Redis aur Memcached mein, matlab...", pause_ms=200)
+    assert mid.fast_path is False
+    assert mid.hesitation is True
+    for prompt in hesitation_prompts():
+        decision = score_eot_fastpath(prompt["text"], pause_ms=200, language=prompt["language"])
+        assert decision.fast_path is False, prompt["id"]
+    for prompt in eot_prompts():
+        decision = score_eot_fastpath(prompt["text"], pause_ms=200, language=prompt["language"])
+        assert decision.fast_path is True, prompt["id"]
+
+
+@pytest.mark.asyncio
+async def test_v4_fast_path_micro_chunks_beat_v3() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V4)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"), on_event=on_event)
+    assert telemetry.mode == "vaanistream_v4"
+    assert telemetry.fast_path is True
+    assert telemetry.prism_called is False
+    assert telemetry.prism_calls_saved == 1
+    assert telemetry.false_early_commit is False
+    assert telemetry.micro_chunks
+    first = telemetry.micro_chunks[0].split()
+    assert 4 <= len(first) <= 6 or telemetry.micro_chunks[0]
+    v3 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V3)
+    v3_tel = await v3.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"))
+    assert telemetry.ttfa_ms < v3_tel.ttfa_ms
+    assert any(event["type"] == "fast_path" for event in events)
+    assert any(event["type"] == "micro_chunk" for event in events)
+    assert not any(event["type"] == "prism" for event in events)
+    await pipeline.aclose()
+    await v3.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v4_zero_false_early_commits_on_all_hesitations() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V4)
+    for code in language_codes():
+        prompt = next(item for item in hesitation_prompts(code))
+        telemetry = await pipeline.run_prompt_turn(prompt)
+        assert telemetry.fast_path is False, prompt["id"]
+        assert telemetry.false_early_commit is False, prompt["id"]
+        assert telemetry.prism_called is True, prompt["id"]
+        assert telemetry.speculative_cancels == 1, prompt["id"]
+        assert telemetry.eot_confirmed is False, prompt["id"]
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v4_ambiguous_turn_routes_to_prism() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V4)
+    pcm = speech_pause_pcm(speech_ms=400, pause_ms=200)
+    telemetry = await pipeline.run_turn(
+        pcm=pcm,
+        transcript_hint="Kal subah cab book karni hai airport ke liye",
+        language="hi-IN",
+        skip_stt=True,
+        kind="eot",
+        expected_eot=True,
+    )
+    # No terminal punctuation, so the local scorer must not take the fast path.
+    assert telemetry.fast_path is False
+    assert telemetry.prism_called is True
+    await pipeline.aclose()

@@ -42,6 +42,12 @@ class TurnTelemetry:
     wasted_tts_chars: int = 0
     buffered_tokens: int = 0
     gated_audio_chunks: int = 0
+    fast_path: bool = False
+    prism_called: bool = False
+    prism_calls_saved: int = 0
+    false_early_commit: bool = False
+    local_eot: dict[str, Any] | None = None
+    micro_chunks: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
