@@ -121,7 +121,9 @@ def score_eot_fastpath(
     language: str | None = None,
     energy_drop: bool = True,
 ) -> FastPathDecision:
-    stripped = (text or "").strip()
+    from vaanistream.asr_normalize import normalize_asr_transcript
+
+    stripped = normalize_asr_transcript(text)
     tokens = _tokens(stripped)
     hesitation = False
     if stripped.endswith(("...", "…")):

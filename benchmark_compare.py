@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seven-way latency bench: naive vs VaaniStream v1 through v6.
+"""Eight-way latency bench: naive vs VaaniStream v1 through v7.
 
 Naive waits for 600 ms of silence, then runs STT, a full LLM completion, and
 full-utterance TTS. v1 scores Prism on the serial path. v2 overlaps Prism with
@@ -43,6 +43,7 @@ MODES = (
     PipelineMode.VAANISTREAM_V4,
     PipelineMode.VAANISTREAM_V5,
     PipelineMode.VAANISTREAM_V6,
+    PipelineMode.VAANISTREAM_V7,
 )
 MODE_KEYS = (
     "naive",
@@ -52,7 +53,17 @@ MODE_KEYS = (
     "vaanistream_v4",
     "vaanistream_v5",
     "vaanistream_v6",
+    "vaanistream_v7",
 )
+
+
+def _language_list(language: str | None) -> list[str] | None:
+    if not language:
+        return None
+    from vaanistream.languages import normalize_language
+
+    codes = [normalize_language(part.strip()) for part in language.split(",") if part.strip()]
+    return codes or None
 
 
 def percentile(values: list[float], q: float) -> float | None:
@@ -177,7 +188,7 @@ def print_comparison(summaries: dict[str, dict[str, Any]]) -> None:
 
 def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
     naive_p50 = summaries["naive"]["ttfa_ms"]["p50"]
-    print("\n7-way Pareto")
+    print("\n8-way Pareto")
     print(
         f"{'mode':<18} {'ttfa p50':>9} {'ttfa p95':>9} {'vs naive':>9} "
         f"{'tts wait':>9} {'fast':>7} {'hes_acc':>8} {'w_tok':>7} {'w_tts':>7}"
@@ -203,7 +214,7 @@ def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
 
 def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
     print("\nPer-language TTFA p50 (EOT turns)")
-    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10} {'v5':>10} {'v6':>10}")
+    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10} {'v5':>10} {'v6':>10} {'v7':>10}")
     for code in language_codes():
         cells = []
         for mode in MODE_KEYS:
@@ -215,13 +226,15 @@ def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
             values = [float(turn["ttfa_ms"]) for turn in lang_turns if turn.get("ttfa_ms") is not None]
             cells.append("n/a" if not values else f"{percentile(values, 50):.1f}")
         print(
-            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10} {cells[5]:>10} {cells[6]:>10}"
+            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10} {cells[5]:>10} {cells[6]:>10} {cells[7]:>10}"
         )
 
 
 def mode_key(mode: PipelineMode) -> str:
     if mode == PipelineMode.NAIVE:
         return "naive"
+    if mode == PipelineMode.VAANISTREAM_V7:
+        return "vaanistream_v7"
     if mode == PipelineMode.VAANISTREAM_V6:
         return "vaanistream_v6"
     if mode == PipelineMode.VAANISTREAM_V5:
@@ -245,7 +258,8 @@ async def run_mode(
 ) -> list[dict[str, Any]]:
     pipeline = VoicePipeline(api_key=api_key, dry_run=mock, debias=debias, mode=mode)
     turns: list[dict[str, Any]] = []
-    prompts = PROMPTS if not language else [p for p in PROMPTS if p["language"] == language]
+    languages = _language_list(language)
+    prompts = PROMPTS if not languages else [p for p in PROMPTS if p["language"] in languages]
     cache_clients = None
     if audio_live and not mock and api_key:
         cache_clients = SarvamClients(api_key, pool=get_shared_pool())
@@ -305,7 +319,7 @@ async def run_compare(
     audio_live: bool = False,
 ) -> dict[str, Any]:
     mock = dry_run
-    print("VaaniStream 7-way comparison: naive vs v1 vs v2 vs v3 vs v4 vs v5 vs v6")
+    print("VaaniStream 8-way comparison: naive vs v1 vs v2 vs v3 vs v4 vs v5 vs v6 vs v7")
     print(f"mode: {'audio-live' if audio_live and not mock else ('mock' if mock else 'live')}")
     if language:
         print(f"language: {language}")
@@ -327,7 +341,7 @@ async def run_compare(
             summaries[key] = summarize(turns)
             summaries[key]["by_language"] = per_language_summary(turns)
 
-        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V6)
+        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V7)
         barge_in_ms = await run_barge_in_probe(barge_pipeline)
         await barge_pipeline.aclose()
     finally:
@@ -358,8 +372,16 @@ async def run_compare(
         "language": language,
         "languages": public_languages(),
         "prompts": [public_prompt(prompt) for prompt in PROMPTS],
-        "eot_prompt_ids": [prompt["id"] for prompt in eot_prompts(language)],
-        "hesitation_prompt_ids": [prompt["id"] for prompt in hesitation_prompts(language)],
+        "eot_prompt_ids": [
+            prompt["id"]
+            for prompt in eot_prompts()
+            if not _language_list(language) or prompt["language"] in _language_list(language)
+        ],
+        "hesitation_prompt_ids": [
+            prompt["id"]
+            for prompt in hesitation_prompts()
+            if not _language_list(language) or prompt["language"] in _language_list(language)
+        ],
         "naive": {"turns": by_mode["naive"], "summary": summaries["naive"]},
         "vaanistream_v1": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
         "vaanistream_v2": {"turns": by_mode["vaanistream_v2"], "summary": summaries["vaanistream_v2"]},
@@ -367,6 +389,7 @@ async def run_compare(
         "vaanistream_v4": {"turns": by_mode["vaanistream_v4"], "summary": summaries["vaanistream_v4"]},
         "vaanistream_v5": {"turns": by_mode["vaanistream_v5"], "summary": summaries["vaanistream_v5"]},
         "vaanistream_v6": {"turns": by_mode["vaanistream_v6"], "summary": summaries["vaanistream_v6"]},
+        "vaanistream_v7": {"turns": by_mode["vaanistream_v7"], "summary": summaries["vaanistream_v7"]},
         "vaanistream": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
         "prism_overlap_savings_ms": overlap,
         "tts_wait_after_eot_ms": tts_wait,
@@ -396,7 +419,7 @@ async def run_compare(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Compare naive, VaaniStream v1 through v6 latency."
+        description="Compare naive, VaaniStream v1 through v7 latency."
     )
     parser.add_argument(
         "--mock",
@@ -423,7 +446,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Average Prism scores from forward and reversed option order.",
     )
-    parser.add_argument("--language", help="Restrict the bench to one language code, e.g. ta-IN.")
+    parser.add_argument(
+        "--language",
+        help="Restrict the bench to one or more language codes, e.g. ta-IN or hi-IN,ta-IN.",
+    )
     parser.add_argument("--verbose", action="store_true", help="Enable debug logging.")
     return parser.parse_args(argv)
 

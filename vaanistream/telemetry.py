@@ -51,6 +51,7 @@ class TurnTelemetry:
     speculative_prefix: str | None = None
     prefix_drift_cancels: int = 0
     prefill_lead_ms: float | None = None
+    stt_transport: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

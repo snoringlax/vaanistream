@@ -1,4 +1,4 @@
-"""Naive sequential and VaaniStream v1-v6 voice pipelines."""
+"""Naive sequential and VaaniStream v1-v7 voice pipelines."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from vaanistream.http_pool import HttpPool, get_shared_pool
 from vaanistream.languages import normalize_language
 from vaanistream.mock_runtime import MockSarvamRuntime, mock_stage_timings
 from vaanistream.prefix_guard import prefix_holds, stable_partial
+from vaanistream.asr_normalize import normalize_asr_transcript
 from vaanistream.prism_eot import PrismEndOfTurn, heuristic_decision, language_code_from_prism
 from vaanistream.prompts import PROMPTS
 from vaanistream.telemetry import TurnTelemetry
@@ -46,6 +47,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V4 = "vaanistream_v4"
     VAANISTREAM_V5 = "vaanistream_v5"
     VAANISTREAM_V6 = "vaanistream_v6"
+    VAANISTREAM_V7 = "vaanistream_v7"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -55,6 +57,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v7":
+            return cls.VAANISTREAM_V7
         if canonical == "vaanistream_v6":
             return cls.VAANISTREAM_V6
         if canonical == "vaanistream_v5":
@@ -80,6 +84,8 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V7:
+        key = "vaanistream_v7"
     elif parsed == PipelineMode.VAANISTREAM_V6:
         key = "vaanistream_v6"
     elif parsed == PipelineMode.VAANISTREAM_V5:
@@ -101,7 +107,7 @@ class VoicePipeline:
         api_key: str | None = None,
         dry_run: bool = False,
         debias: bool = False,
-        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V6,
+        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V7,
         mock: bool | None = None,
         pool: HttpPool | None = None,
     ) -> None:
@@ -137,6 +143,8 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V7:
+            return "vaanistream_v7"
         if self.mode == PipelineMode.VAANISTREAM_V6:
             return "vaanistream_v6"
         if self.mode == PipelineMode.VAANISTREAM_V5:
@@ -255,7 +263,7 @@ class VoicePipeline:
             self._v6_prefill_task = None
             self._v6_partial = None
             self._v6_final_ready = asyncio.get_running_loop().create_future()
-            if self.mode == PipelineMode.VAANISTREAM_V6 and (transcript_hint or "").strip():
+            if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7} and (transcript_hint or "").strip():
                 self._v6_partial = stable_partial(transcript_hint or "")
                 telemetry.speculative_prefix = self._v6_partial
                 telemetry.prefill_lead_ms = float(PREFILL_LEAD_MS)
@@ -283,7 +291,7 @@ class VoicePipeline:
             vad_started = time.perf_counter()
             if self.mode == PipelineMode.NAIVE:
                 vad_mode = "naive"
-            elif self.mode in {PipelineMode.VAANISTREAM_V5, PipelineMode.VAANISTREAM_V6}:
+            elif self.mode in {PipelineMode.VAANISTREAM_V5, PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7}:
                 vad_mode = "vaanistream_v5"
             else:
                 vad_mode = "vaanistream"
@@ -304,11 +312,25 @@ class VoicePipeline:
             transcript = (transcript_hint or "").strip()
             stt_lang = normalize_language(language)
             if not skip_stt and not self.dry_run and self.clients is not None:
-                stt = await self.clients.transcribe(pcm, language_code=stt_lang)
+                if self.mode == PipelineMode.VAANISTREAM_V7:
+                    async def _partial(text: str) -> None:
+                        await emit({"type": "stt_partial", "text": text, "transport": "websocket"})
+
+                    stt = await self.clients.transcribe_streaming(
+                        pcm, language_code=stt_lang, on_partial=_partial
+                    )
+                    telemetry.stt_transport = str(stt.get("transport") or "websocket")
+                else:
+                    stt = await self.clients.transcribe(pcm, language_code=stt_lang)
+                    telemetry.stt_transport = str(stt.get("transport") or "rest")
                 transcript = stt["transcript"] or transcript
-                telemetry.stt_ms = stt["latency_ms"]
+                telemetry.stt_ms = float(stt.get("finalize_ms") or stt["latency_ms"])
             elif self.dry_run:
                 telemetry.stt_ms = dry_run_timings(self.mode, index)["stt_ms"]
+                if self.mode == PipelineMode.VAANISTREAM_V7:
+                    telemetry.stt_transport = "websocket"
+                    if transcript:
+                        await emit({"type": "stt_partial", "text": transcript, "transport": "websocket"})
                 if not skip_stt and self.mock is not None:
                     stt = await self.mock.transcribe(pcm, language_code=stt_lang)
                     if stt.get("transcript"):
@@ -316,8 +338,9 @@ class VoicePipeline:
                         telemetry.stt_ms = float(stt.get("latency_ms") or telemetry.stt_ms)
             else:
                 telemetry.stt_ms = (time.perf_counter() - stt_started) * 1000.0
+            transcript = normalize_asr_transcript(transcript) or transcript
             telemetry.transcript = transcript
-            if self.mode == PipelineMode.VAANISTREAM_V6 and not self._v6_final_ready.done():
+            if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7} and not self._v6_final_ready.done():
                 self._v6_final_ready.set_result(transcript)
             await emit({"type": "transcript", "text": transcript, "partial": False})
 
@@ -335,7 +358,7 @@ class VoicePipeline:
                     transcript, prompt_id, tts_lang, index, emit
                 )
                 telemetry.clauses = [reply] if reply else []
-            elif self.mode == PipelineMode.VAANISTREAM_V6:
+            elif self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7}:
                 result = await self._v6_reply(
                     transcript,
                     prompt_id,
@@ -457,7 +480,7 @@ class VoicePipeline:
         prism = telemetry.prism_ms or 0.0
         llm = telemetry.llm_ttft_ms or 0.0
         tts = telemetry.tts_ttfb_ms or 0.0
-        if self.mode == PipelineMode.VAANISTREAM_V6:
+        if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7}:
             telemetry.prism_overlap_ms = min(prism, llm + float(PREFILL_LEAD_MS))
             remaining_llm = max(0.0, llm - float(PREFILL_LEAD_MS))
             tts_ready = remaining_llm + tts
@@ -952,7 +975,7 @@ class VoicePipeline:
 
         async def score_when_final() -> Any:
             scored = transcript
-            if self.mode == PipelineMode.VAANISTREAM_V6:
+            if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7}:
                 ready = getattr(self, "_v6_final_ready", None)
                 if ready is not None:
                     scored = await ready
@@ -1304,7 +1327,7 @@ class VoicePipeline:
                 yield item
             return
         assert self.clients is not None
-        prompt = V6_SYSTEM_PROMPT if self.mode == PipelineMode.VAANISTREAM_V6 else None
+        prompt = V6_SYSTEM_PROMPT if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7} else None
         async for item in self.clients.chat_stream(transcript, system_prompt=prompt):
             yield item
 
@@ -1322,7 +1345,7 @@ class VoicePipeline:
         assert self.clients is not None
         stream = (
             self.clients.tts_ws_or_http(clause, language_code=tts_lang)
-            if self.mode in {PipelineMode.VAANISTREAM_V5, PipelineMode.VAANISTREAM_V6}
+            if self.mode in {PipelineMode.VAANISTREAM_V5, PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7}
             else self.clients.tts_stream(clause, language_code=tts_lang)
         )
         async for chunk in stream:

@@ -24,6 +24,7 @@ from vaanistream.config import (
     TTS_STREAM_URL,
     TTS_URL,
 )
+from vaanistream.stt_ws import StreamingSttSocket, SttWebSocketError
 from vaanistream.tts_ws import PersistentTtsSocket, TtsWebSocketError
 
 log = logging.getLogger("vaanistream.clients")
@@ -117,7 +118,9 @@ class SarvamClients:
             self._owns_client = False
         self.request_count = 0
         self.tts_socket = PersistentTtsSocket(api_key)
+        self.stt_socket = StreamingSttSocket(api_key)
         self.last_tts_transport = "http"
+        self.last_stt_transport = "http"
 
     def _note(self) -> None:
         self.request_count += 1
@@ -159,7 +162,28 @@ class SarvamClients:
             "transcript": transcript,
             "language_code": payload.get("language_code") or language_code,
             "latency_ms": elapsed_ms,
+            "transport": "rest",
         }
+
+    async def transcribe_streaming(
+        self,
+        pcm: Any,
+        language_code: str = "hi-IN",
+        on_partial: Any = None,
+    ) -> dict[str, Any]:
+        try:
+            result = await self.stt_socket.transcribe(
+                pcm, language_code=language_code, on_partial=on_partial
+            )
+            self.last_stt_transport = "websocket"
+            return result
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Streaming STT failed (%s); falling back to REST", exc)
+            self.last_stt_transport = "rest"
+            result = await self.transcribe(pcm, language_code=language_code)
+            result["transport"] = "rest"
+            result["finalize_ms"] = result["latency_ms"]
+            return result
 
     async def chat_complete(self, text: str) -> dict[str, Any]:
         body = {

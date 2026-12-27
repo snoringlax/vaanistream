@@ -12,6 +12,7 @@ TTS_STREAM_URL = f"{API_BASE}/text-to-speech/stream"
 TTS_WS_URL = "wss://api.sarvam.ai/text-to-speech/ws"
 STT_URL = f"{API_BASE}/speech-to-text"
 STT_WS_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
+STT_STREAM_WS_URL = "wss://api.sarvam.ai/speech-to-text/ws"
 
 PRISM_MODEL = "sarvam-prism"
 CHAT_MODEL = "sarvam-105b-conversations"
@@ -144,6 +145,15 @@ MOCK_LIVE = {
         "tts_ttfb_ms": 286.0,
         "prefill_lead_ms": 180.0,
     },
+    "vaanistream_v7": {
+        "vad_ms": 90.0,
+        "prism_ms": 1315.2,
+        "stt_ms": 180.0,
+        "llm_ttft_ms": 718.3,
+        "first_chunk_ms": 520.0,
+        "tts_ttfb_ms": 286.0,
+        "prefill_lead_ms": 180.0,
+    },
     "prism_p95_ms": 1466.3,
 }
 
@@ -168,11 +178,14 @@ MODE_ALIASES = {
     "vaanistream_v6": "vaanistream_v6",
     "v6": "vaanistream_v6",
     "presilence": "vaanistream_v6",
+    "vaanistream_v7": "vaanistream_v7",
+    "v7": "vaanistream_v7",
+    "streamstt": "vaanistream_v7",
 }
 
 
 def canonical_mode(mode: str | None) -> str:
-    key = (mode or "vaanistream_v6").strip().lower()
+    key = (mode or "vaanistream_v7").strip().lower()
     if key not in MODE_ALIASES:
         raise ValueError(f"unknown pipeline mode: {mode}")
     return MODE_ALIASES[key]

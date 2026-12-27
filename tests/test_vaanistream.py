@@ -338,6 +338,9 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert payload["vaanistream_v6"]["summary"]["false_early_commit_rate"] == 0
     assert "prefix_drift_cancels" in payload["vaanistream_v6"]["summary"]
     assert set(payload["vaanistream_v6"]["summary"]["by_language"]) == set(language_codes())
+    assert payload["vaanistream_v7"]["summary"]["ttfa_ms"]["p50"] is not None
+    assert payload["vaanistream_v7"]["summary"]["stt_ms"]["p50"] < payload["vaanistream_v6"]["summary"]["stt_ms"]["p50"]
+    assert payload["vaanistream_v7"]["summary"]["hesitation_cancel_accuracy"] == 1
     assert "pareto" in payload
 
 
@@ -349,11 +352,12 @@ def test_health_and_demo_routes() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.7.0"
+    assert body["version"] == "0.8.0"
     assert "vaanistream_v3" in body["modes"]
     assert "vaanistream_v4" in body["modes"]
     assert "vaanistream_v5" in body["modes"]
     assert "vaanistream_v6" in body["modes"]
+    assert "vaanistream_v7" in body["modes"]
     assert "hi-IN" in body["languages"]
     assert "od-IN" in body["languages"]
     assert body["replay"] is True
@@ -365,6 +369,7 @@ def test_health_and_demo_routes() -> None:
     assert "v4 Micro+Fast EOT" in index.text
     assert "v5 Adaptive WS" in index.text
     assert "v6 Pre-silence" in index.text
+    assert "v7 Stream STT" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
     assert len(langs.json()["languages"]) == 10
@@ -373,15 +378,15 @@ def test_health_and_demo_routes() -> None:
     assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
     runtime = client.get("/api/runtime")
     assert runtime.json()["replay"] is True
-    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v6"})
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v7"})
     assert demo.status_code == 200
     demo_body = demo.json()
     assert demo_body["replay"] is True
     assert demo_body["telemetry"]["language"] == "kn-IN"
     assert demo_body["telemetry"]["eot_confirmed"] is True
-    assert demo_body["telemetry"]["mode"] == "vaanistream_v6"
+    assert demo_body["telemetry"]["mode"] == "vaanistream_v7"
     assert demo_body["telemetry"]["vad_ms"] == 90
-    assert demo_body["telemetry"]["prefill_lead_ms"] == 180
+    assert demo_body["telemetry"]["stt_transport"] == "websocket"
 
 
 @pytest.mark.asyncio
@@ -756,6 +761,80 @@ async def test_v6_zero_false_early_commits_on_all_hesitations() -> None:
         prompt = next(item for item in hesitation_prompts(code))
         telemetry = await pipeline.run_prompt_turn(prompt)
         assert telemetry.false_early_commit is False, prompt["id"]
+        assert telemetry.eot_confirmed is False, prompt["id"]
+        assert telemetry.reply is None, prompt["id"]
+        assert telemetry.speculative_cancels >= 1, prompt["id"]
+    await pipeline.aclose()
+
+
+def test_asr_punctuation_normalization_keeps_hesitations_incomplete() -> None:
+    from vaanistream.asr_normalize import normalize_asr_transcript
+    from vaanistream.prism_eot import heuristic_decision
+
+    for prompt in hesitation_prompts():
+        raw = prompt["text"].rstrip(".")
+        for suffix in (".", "।", "...", "…"):
+            asr = raw.rstrip(".") + suffix
+            normalized = normalize_asr_transcript(asr)
+            decision = heuristic_decision(asr)
+            assert decision.complete is False, f"{prompt['id']} {asr!r} -> {normalized!r}"
+    done = heuristic_decision("Bhai Redis aur Memcached mein kya difference hai?")
+    assert done.complete is True
+
+
+@pytest.mark.asyncio
+async def test_streaming_stt_falls_back_to_rest() -> None:
+    from vaanistream.clients import SarvamClients
+    from vaanistream.http_pool import HttpPool
+
+    pool = HttpPool()
+    clients = SarvamClients("test-key", pool=pool)
+
+    async def boom(pcm, language_code="hi-IN", on_partial=None, chunk_ms=100):
+        raise RuntimeError("handshake failed")
+
+    async def fake_rest(pcm, language_code="hi-IN", mode="codemix"):
+        return {
+            "transcript": "fallback transcript",
+            "language_code": language_code,
+            "latency_ms": 33.0,
+            "transport": "rest",
+        }
+
+    clients.stt_socket.transcribe = boom  # type: ignore[method-assign]
+    clients.transcribe = fake_rest  # type: ignore[method-assign]
+    result = await clients.transcribe_streaming(speech_pause_pcm(), language_code="hi-IN")
+    assert result["transport"] == "rest"
+    assert result["transcript"] == "fallback transcript"
+    assert clients.last_stt_transport == "rest"
+    await clients.aclose()
+    await pool.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v7_turn_uses_streaming_stt_transport() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V7)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    telemetry = await pipeline.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"), on_event=on_event)
+    assert telemetry.mode == "vaanistream_v7"
+    assert telemetry.stt_transport == "websocket"
+    assert telemetry.eot_confirmed is True
+    assert telemetry.stt_ms == 180
+    assert any(event["type"] == "presilence_prefill" for event in events)
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v7_cancels_asr_punctuated_hesitations() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V7)
+    for code in language_codes():
+        prompt = dict(next(item for item in hesitation_prompts(code)))
+        prompt["text"] = prompt["text"].rstrip(".") + "."
+        telemetry = await pipeline.run_prompt_turn(prompt)
         assert telemetry.eot_confirmed is False, prompt["id"]
         assert telemetry.reply is None, prompt["id"]
         assert telemetry.speculative_cancels >= 1, prompt["id"]

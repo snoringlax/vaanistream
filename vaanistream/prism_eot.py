@@ -104,7 +104,9 @@ def heuristic_decision(
     latency_ms: float = 0.4,
     complete_threshold: float = EOT_THRESHOLD,
 ) -> PrismDecision:
-    stripped = (text or "").strip()
+    from vaanistream.asr_normalize import normalize_asr_transcript
+
+    stripped = normalize_asr_transcript(text)
     language = guess_language(stripped)
     if not stripped:
         return PrismDecision(0.05, language, 0.02, False, "heuristic", latency_ms)
@@ -113,7 +115,11 @@ def heuristic_decision(
     tokens = [tok.strip(".,?!।").lower() for tok in stripped.split() if tok.strip(".,?!।")]
     interrupt = 0.86 if any(tok in {"ruko", "stop", "wait", "bas", "chup"} for tok in tokens[:3]) else 0.04
 
+    from vaanistream.asr_normalize import HESITATION_CUES
+
     if stripped.endswith(("...", "…")):
+        score = 0.18
+    elif "?" not in stripped and any(tok in HESITATION_CUES for tok in tokens[-3:]):
         score = 0.18
     elif stripped.endswith(COMPLETE_ENDINGS):
         score = 0.93
@@ -326,6 +332,9 @@ class PrismEndOfTurn:
             return fallback
 
     async def score_async(self, text: str) -> PrismDecision:
+        from vaanistream.asr_normalize import normalize_asr_transcript
+
+        text = normalize_asr_transcript(text)
         started = time.perf_counter()
         if self.dry_run and self.transport is None and self.async_transport is None:
             # Keep a short sleep so speculative LLM tokens can land in the buffer.
