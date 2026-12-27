@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Five-way latency bench: naive vs VaaniStream v1, v2, v3, and v4.
+"""Six-way latency bench: naive vs VaaniStream v1 through v5.
 
 Naive waits for 600 ms of silence, then runs STT, a full LLM completion, and
 full-utterance TTS. v1 scores Prism on the serial path. v2 overlaps Prism with
@@ -38,8 +38,16 @@ MODES = (
     PipelineMode.VAANISTREAM_V2,
     PipelineMode.VAANISTREAM_V3,
     PipelineMode.VAANISTREAM_V4,
+    PipelineMode.VAANISTREAM_V5,
 )
-MODE_KEYS = ("naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3", "vaanistream_v4")
+MODE_KEYS = (
+    "naive",
+    "vaanistream_v1",
+    "vaanistream_v2",
+    "vaanistream_v3",
+    "vaanistream_v4",
+    "vaanistream_v5",
+)
 
 
 def percentile(values: list[float], q: float) -> float | None:
@@ -163,7 +171,7 @@ def print_comparison(summaries: dict[str, dict[str, Any]]) -> None:
 
 def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
     naive_p50 = summaries["naive"]["ttfa_ms"]["p50"]
-    print("\n5-way Pareto")
+    print("\n6-way Pareto")
     print(
         f"{'mode':<18} {'ttfa p50':>9} {'ttfa p95':>9} {'vs naive':>9} "
         f"{'tts wait':>9} {'fast':>7} {'hes_acc':>8} {'w_tok':>7} {'w_tts':>7}"
@@ -189,7 +197,7 @@ def print_pareto(summaries: dict[str, dict[str, Any]]) -> None:
 
 def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
     print("\nPer-language TTFA p50 (EOT turns)")
-    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10}")
+    print(f"{'lang':<8} {'naive':>10} {'v1':>10} {'v2':>10} {'v3':>10} {'v4':>10} {'v5':>10}")
     for code in language_codes():
         cells = []
         for mode in MODE_KEYS:
@@ -201,13 +209,15 @@ def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
             values = [float(turn["ttfa_ms"]) for turn in lang_turns if turn.get("ttfa_ms") is not None]
             cells.append("n/a" if not values else f"{percentile(values, 50):.1f}")
         print(
-            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10}"
+            f"{code:<8} {cells[0]:>10} {cells[1]:>10} {cells[2]:>10} {cells[3]:>10} {cells[4]:>10} {cells[5]:>10}"
         )
 
 
 def mode_key(mode: PipelineMode) -> str:
     if mode == PipelineMode.NAIVE:
         return "naive"
+    if mode == PipelineMode.VAANISTREAM_V5:
+        return "vaanistream_v5"
     if mode == PipelineMode.VAANISTREAM_V4:
         return "vaanistream_v4"
     if mode == PipelineMode.VAANISTREAM_V3:
@@ -258,7 +268,7 @@ async def run_compare(
     language: str | None = None,
 ) -> dict[str, Any]:
     mock = dry_run
-    print("VaaniStream 5-way comparison: naive vs v1 vs v2 vs v3 vs v4")
+    print("VaaniStream 6-way comparison: naive vs v1 vs v2 vs v3 vs v4 vs v5")
     print(f"mode: {'mock' if mock else 'live'}")
     if language:
         print(f"language: {language}")
@@ -275,7 +285,7 @@ async def run_compare(
             summaries[key] = summarize(turns)
             summaries[key]["by_language"] = per_language_summary(turns)
 
-        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V4)
+        barge_pipeline = VoicePipeline(api_key=api_key, dry_run=True, mode=PipelineMode.VAANISTREAM_V5)
         barge_in_ms = await run_barge_in_probe(barge_pipeline)
         await barge_pipeline.aclose()
     finally:
@@ -312,6 +322,7 @@ async def run_compare(
         "vaanistream_v2": {"turns": by_mode["vaanistream_v2"], "summary": summaries["vaanistream_v2"]},
         "vaanistream_v3": {"turns": by_mode["vaanistream_v3"], "summary": summaries["vaanistream_v3"]},
         "vaanistream_v4": {"turns": by_mode["vaanistream_v4"], "summary": summaries["vaanistream_v4"]},
+        "vaanistream_v5": {"turns": by_mode["vaanistream_v5"], "summary": summaries["vaanistream_v5"]},
         "vaanistream": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
         "prism_overlap_savings_ms": overlap,
         "tts_wait_after_eot_ms": tts_wait,
@@ -341,7 +352,7 @@ async def run_compare(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Compare naive, VaaniStream v1, v2, v3, and v4 latency."
+        description="Compare naive, VaaniStream v1, v2, v3, v4, and v5 latency."
     )
     parser.add_argument(
         "--mock",

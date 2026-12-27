@@ -201,6 +201,90 @@ class MicroChunker:
         return None
 
 
+@dataclass
+class AdaptiveChunker:
+    """Flush on clause punctuation, 8 words, or 220 ms after the first token."""
+
+    max_words: int = 8
+    later_words: int = 14
+    max_wait_ms: float = 220.0
+    _buffer: str = ""
+    _emitted: int = 0
+    _first_token_ms: float | None = None
+    chunks: list[str] = field(default_factory=list)
+
+    def push(self, piece: str, now_ms: float | None = None) -> list[str]:
+        if piece:
+            if self._first_token_ms is None and now_ms is not None:
+                self._first_token_ms = now_ms
+            self._buffer += piece
+        ready: list[str] = []
+        while True:
+            chunk = self._take_ready(now_ms)
+            if chunk is None:
+                break
+            ready.append(chunk)
+        return ready
+
+    def poll(self, now_ms: float) -> list[str]:
+        return self.push("", now_ms=now_ms)
+
+    def flush(self) -> list[str]:
+        leftover = self._buffer.strip()
+        self._buffer = ""
+        self._first_token_ms = None
+        if leftover:
+            self.chunks.append(leftover)
+            self._emitted += 1
+            return [leftover]
+        return []
+
+    def _take_ready(self, now_ms: float | None) -> str | None:
+        text = self._buffer
+        if not text.strip():
+            return None
+        words = word_tokens(text)
+        punct = self._punct_cut(text)
+        threshold = self.max_words if self._emitted == 0 else self.later_words
+        timed_out = (
+            now_ms is not None
+            and self._first_token_ms is not None
+            and (now_ms - self._first_token_ms) >= self.max_wait_ms
+            and len(words) >= 1
+        )
+        if punct is not None:
+            cut = punct
+        elif len(words) >= threshold and (text[-1].isspace() or text[-1] in _SEPARATOR_SET):
+            cut = len(text)
+        elif timed_out:
+            cut = len(text)
+        else:
+            return None
+        chunk = text[:cut].strip()
+        self._buffer = text[cut:].lstrip()
+        if not chunk:
+            return None
+        self.chunks.append(chunk)
+        self._emitted += 1
+        if not self._buffer:
+            self._first_token_ms = None
+        elif now_ms is not None:
+            self._first_token_ms = now_ms
+        return chunk
+
+    def _punct_cut(self, text: str) -> int | None:
+        for index, char in enumerate(text):
+            if char not in _SEPARATOR_SET:
+                continue
+            if char == "." and index > 0 and index + 1 < len(text):
+                if text[index - 1].isdigit() and text[index + 1].isdigit():
+                    continue
+            clause = text[: index + 1].strip()
+            if clause:
+                return index + 1
+        return None
+
+
 def split_micro_chunks(text: str, first_words: int = 5, later_words: int = 10) -> list[str]:
     chunker = MicroChunker(first_words=first_words, later_words=later_words)
     chunks = chunker.push(text)

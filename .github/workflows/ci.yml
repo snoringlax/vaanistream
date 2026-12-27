@@ -25,5 +25,5 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run unit and async tests
         run: pytest
-      - name: Run mock 5-way benchmark
+      - name: Run mock 6-way benchmark
         run: python3 benchmark_compare.py --mock

@@ -326,6 +326,12 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert payload["vaanistream_v4"]["summary"]["false_early_commit_rate"] == 0
     assert payload["vaanistream_v4"]["summary"]["prism_calls_saved"] >= 10
     assert payload["vaanistream_v4"]["summary"]["fast_path_rate"] > 0
+    v5 = payload["vaanistream_v5"]["summary"]["ttfa_ms"]["p50"]
+    assert v5 is not None
+    assert v5 < v3
+    assert payload["vaanistream_v5"]["summary"]["vad_ms"]["p50"] == 90
+    assert payload["vaanistream_v5"]["summary"]["false_early_commit_rate"] == 0
+    assert set(payload["vaanistream_v5"]["summary"]["by_language"]) == set(language_codes())
     assert "pareto" in payload
 
 
@@ -337,9 +343,10 @@ def test_health_and_demo_routes() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.5.0"
+    assert body["version"] == "0.6.0"
     assert "vaanistream_v3" in body["modes"]
     assert "vaanistream_v4" in body["modes"]
+    assert "vaanistream_v5" in body["modes"]
     assert "hi-IN" in body["languages"]
     assert "od-IN" in body["languages"]
     assert body["replay"] is True
@@ -349,6 +356,7 @@ def test_health_and_demo_routes() -> None:
     assert "v2 Speculative" in index.text
     assert "v3 Gated TTS" in index.text
     assert "v4 Micro+Fast EOT" in index.text
+    assert "v5 Adaptive WS" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
     assert len(langs.json()["languages"]) == 10
@@ -357,14 +365,14 @@ def test_health_and_demo_routes() -> None:
     assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
     runtime = client.get("/api/runtime")
     assert runtime.json()["replay"] is True
-    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v4"})
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v5"})
     assert demo.status_code == 200
     demo_body = demo.json()
     assert demo_body["replay"] is True
     assert demo_body["telemetry"]["language"] == "kn-IN"
     assert demo_body["telemetry"]["eot_confirmed"] is True
-    assert demo_body["telemetry"]["mode"] == "vaanistream_v4"
-    assert demo_body["telemetry"]["fast_path"] is True
+    assert demo_body["telemetry"]["mode"] == "vaanistream_v5"
+    assert demo_body["telemetry"]["vad_ms"] == 90
 
 
 @pytest.mark.asyncio
@@ -546,4 +554,88 @@ async def test_v4_ambiguous_turn_routes_to_prism() -> None:
     # No terminal punctuation, so the local scorer must not take the fast path.
     assert telemetry.fast_path is False
     assert telemetry.prism_called is True
+    await pipeline.aclose()
+
+
+def test_v5_early_pause_fires_at_90ms() -> None:
+    vad = LocalVad()
+    pcm = speech_pause_pcm(speech_ms=400, pause_ms=100)
+    events, wait_ms = vad.endpoint_ms(pcm, mode="vaanistream_v5")
+    types = [event.type for event in events]
+    assert VadEventType.EARLY_PAUSE in types
+    assert VadEventType.SHORT_PAUSE not in types
+    assert wait_ms == 90
+
+
+def test_adaptive_chunker_flushes_on_punct_words_and_timeout() -> None:
+    from vaanistream.chunker import AdaptiveChunker
+
+    punct = AdaptiveChunker()
+    assert punct.push("Simple hai. Redis", now_ms=0) == ["Simple hai."]
+
+    words = AdaptiveChunker()
+    text = "one two three four five six seven eight "
+    assert words.push(text, now_ms=10) == ["one two three four five six seven eight"]
+
+    timed = AdaptiveChunker()
+    assert timed.push("short opening", now_ms=0) == []
+    assert timed.poll(100) == []
+    assert timed.poll(230) == ["short opening"]
+
+
+@pytest.mark.asyncio
+async def test_tts_websocket_falls_back_to_http_stream() -> None:
+    from vaanistream.clients import SarvamClients
+    from vaanistream.http_pool import HttpPool
+
+    pool = HttpPool()
+    clients = SarvamClients("test-key", pool=pool)
+
+    async def boom(text: str, language_code: str):
+        raise RuntimeError("handshake failed")
+        yield  # pragma: no cover
+
+    async def fake_http(text: str, language_code: str = "hi-IN"):
+        yield {"audio_b64": "QQ==", "first": True, "ttfb_ms": 12.0, "done": False}
+
+    clients.tts_socket.synthesize = boom  # type: ignore[method-assign]
+    clients.tts_stream = fake_http  # type: ignore[method-assign]
+    chunks = [chunk async for chunk in clients.tts_ws_or_http("hello", "hi-IN")]
+    assert chunks
+    assert chunks[0]["transport"] in {"http", "http2"}
+    await clients.aclose()
+    await pool.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v5_turn_uses_90ms_vad_and_beats_v3_mock() -> None:
+    v5 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V5)
+    v3 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V3)
+    events: list[dict] = []
+
+    async def on_event(event: dict) -> None:
+        events.append(event)
+
+    tel = await v5.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"), on_event=on_event)
+    v3_tel = await v3.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"))
+    assert tel.mode == "vaanistream_v5"
+    assert tel.vad_ms == 90
+    assert tel.eot_confirmed is True
+    assert tel.ttfa_ms < v3_tel.ttfa_ms
+    assert any(event.get("event") == "EARLY_PAUSE" for event in events if event["type"] == "vad")
+    await v5.aclose()
+    await v3.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v5_zero_false_early_commits_on_all_hesitations() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V5)
+    for code in language_codes():
+        prompt = next(item for item in hesitation_prompts(code))
+        telemetry = await pipeline.run_prompt_turn(prompt)
+        assert telemetry.false_early_commit is False, prompt["id"]
+        assert telemetry.fast_path is False, prompt["id"]
+        assert telemetry.speculative_cancels == 1, prompt["id"]
+        assert telemetry.eot_confirmed is False, prompt["id"]
+        assert telemetry.reply is None, prompt["id"]
     await pipeline.aclose()

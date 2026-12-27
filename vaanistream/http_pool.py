@@ -35,11 +35,12 @@ def make_async_client(timeout_s: float = 60.0) -> httpx.AsyncClient:
     kwargs: dict[str, Any] = {
         "timeout": timeout_s,
         "limits": limits,
-        "headers": {"Connection": "keep-alive"},
     }
     if http2_available():
+        log.info("HTTP/2 multiplexed pool enabled")
         return httpx.AsyncClient(http2=True, **kwargs)
     log.info("h2 not installed; using HTTP/1.1 keep-alive pool")
+    kwargs["headers"] = {"Connection": "keep-alive"}
     return httpx.AsyncClient(http2=False, **kwargs)
 
 

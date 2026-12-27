@@ -23,6 +23,7 @@ from vaanistream.config import (
     TTS_STREAM_URL,
     TTS_URL,
 )
+from vaanistream.tts_ws import PersistentTtsSocket, TtsWebSocketError
 
 log = logging.getLogger("vaanistream.clients")
 
@@ -114,6 +115,8 @@ class SarvamClients:
             self.http_client = self.pool.client
             self._owns_client = False
         self.request_count = 0
+        self.tts_socket = PersistentTtsSocket(api_key)
+        self.last_tts_transport = "http"
 
     def _note(self) -> None:
         self.request_count += 1
@@ -121,6 +124,7 @@ class SarvamClients:
             self.pool.note_request()
 
     async def aclose(self) -> None:
+        await self.tts_socket.aclose()
         if self._owns_client:
             await self.http_client.aclose()
 
@@ -345,3 +349,28 @@ class SarvamClients:
             "done": True,
             "elapsed_ms": (time.perf_counter() - started) * 1000.0,
         }
+
+    async def tts_ws_or_http(
+        self,
+        text: str,
+        language_code: str = "hi-IN",
+    ) -> AsyncIterator[dict[str, Any]]:
+        produced = False
+        try:
+            async for chunk in self.tts_socket.synthesize(text, language_code):
+                produced = True
+                self.last_tts_transport = "websocket"
+                yield chunk
+            if produced:
+                return
+            raise TtsWebSocketError("tts websocket returned no audio")
+        except Exception as exc:  # noqa: BLE001
+            if produced:
+                raise
+            log.warning("TTS websocket failed (%s); falling back to HTTP stream", exc)
+            await self.tts_socket.aclose()
+            self.last_tts_transport = "http2" if (self.pool and self.pool.http2) else "http"
+            async for chunk in self.tts_stream(text, language_code=language_code):
+                chunk = dict(chunk)
+                chunk["transport"] = self.last_tts_transport
+                yield chunk

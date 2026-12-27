@@ -14,11 +14,12 @@ from typing import Iterable
 import numpy as np
 
 from vaanistream.audio import as_float32, iter_frames
-from vaanistream.config import FRAME_MS, LONG_SILENCE_MS, SAMPLE_RATE, SHORT_PAUSE_MS
+from vaanistream.config import FRAME_MS, LONG_SILENCE_MS, PRE_VAD_PAUSE_MS, SAMPLE_RATE, SHORT_PAUSE_MS
 
 
 class VadEventType(str, Enum):
     SPEECH_START = "SPEECH_START"
+    EARLY_PAUSE = "EARLY_PAUSE"
     SHORT_PAUSE = "SHORT_PAUSE"
     LONG_SILENCE = "LONG_SILENCE"
     BARGE_IN = "BARGE_IN"
@@ -38,6 +39,7 @@ class VadConfig:
     sample_rate: int = SAMPLE_RATE
     frame_ms: int = FRAME_MS
     short_pause_ms: int = SHORT_PAUSE_MS
+    early_pause_ms: int = PRE_VAD_PAUSE_MS
     long_silence_ms: int = LONG_SILENCE_MS
     min_speech_ms: int = 80
     hangover_ms: int = 40
@@ -69,6 +71,7 @@ class LocalVad:
         self._silence_run_ms = 0
         self._in_speech = False
         self._emitted_short_pause = False
+        self._emitted_early_pause = False
         self._assistant_speaking = False
         self._time_ms = 0.0
         self._hangover_left_ms = 0
@@ -120,6 +123,7 @@ class LocalVad:
             if not self._in_speech and self._speech_run_ms >= self.config.min_speech_ms:
                 self._in_speech = True
                 self._emitted_short_pause = False
+                self._emitted_early_pause = False
                 event_type = (
                     VadEventType.BARGE_IN
                     if self._assistant_speaking
@@ -128,6 +132,7 @@ class LocalVad:
                 events.append(self._event(event_type, feats))
             elif self._in_speech:
                 self._emitted_short_pause = False
+                self._emitted_early_pause = False
         else:
             if not held_by_hangover:
                 self._speech_run_ms = 0
@@ -135,6 +140,12 @@ class LocalVad:
                 # Count the pause from the first non-speech frame so a 180 ms
                 # gap can fire SHORT_PAUSE without waiting out hangover first.
                 self._silence_run_ms += frame_ms
+                if (
+                    not self._emitted_early_pause
+                    and self._silence_run_ms >= self.config.early_pause_ms
+                ):
+                    self._emitted_early_pause = True
+                    events.append(self._event(VadEventType.EARLY_PAUSE, feats))
                 if (
                     not self._emitted_short_pause
                     and self._silence_run_ms >= self.config.short_pause_ms
@@ -145,6 +156,7 @@ class LocalVad:
                     events.append(self._event(VadEventType.LONG_SILENCE, feats))
                     self._in_speech = False
                     self._emitted_short_pause = False
+                    self._emitted_early_pause = False
                     self._silence_run_ms = 0
                     self._hangover_left_ms = 0
 
@@ -167,18 +179,20 @@ class LocalVad:
         """
         events = self.process_pcm(pcm)
         wait_ms = 0.0
-        target = (
-            VadEventType.LONG_SILENCE
-            if mode == "naive"
-            else VadEventType.SHORT_PAUSE
-        )
+        if mode == "naive":
+            target = VadEventType.LONG_SILENCE
+        elif mode == "vaanistream_v5":
+            target = VadEventType.EARLY_PAUSE
+        else:
+            target = VadEventType.SHORT_PAUSE
         for event in events:
             if event.type == target:
-                wait_ms = (
-                    float(self.config.long_silence_ms)
-                    if mode == "naive"
-                    else float(self.config.short_pause_ms)
-                )
+                if mode == "naive":
+                    wait_ms = float(self.config.long_silence_ms)
+                elif mode == "vaanistream_v5":
+                    wait_ms = float(self.config.early_pause_ms)
+                else:
+                    wait_ms = float(self.config.short_pause_ms)
                 break
             if event.type == VadEventType.LONG_SILENCE:
                 wait_ms = float(self.config.long_silence_ms)

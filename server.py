@@ -42,7 +42,7 @@ async def lifespan(_app: FastAPI):
         await close_shared_pool()
 
 
-app = FastAPI(title="VaaniStream", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="VaaniStream", version="0.6.0", lifespan=lifespan)
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -78,12 +78,12 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "vaanistream",
-        "version": "0.5.0",
+        "version": "0.6.0",
         "dry_run": replay,
         "replay": replay,
         "runtime": runtime_label(),
         "has_api_key": bool(api_key()),
-        "modes": ["naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3", "vaanistream_v4"],
+        "modes": ["naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3", "vaanistream_v4", "vaanistream_v5"],
         "languages": [item["code"] for item in public_languages()],
     }
 
@@ -133,7 +133,7 @@ async def benchmark(language: str | None = None) -> JSONResponse:
 
 
 @app.get("/api/demo")
-async def demo(language: str | None = None, mode: str = "vaanistream_v4") -> JSONResponse:
+async def demo(language: str | None = None, mode: str = "vaanistream_v5") -> JSONResponse:
     pipeline = VoicePipeline(
         api_key=api_key(),
         dry_run=replay_default(),
@@ -159,7 +159,7 @@ async def demo(language: str | None = None, mode: str = "vaanistream_v4") -> JSO
 class VoiceSession:
     def __init__(self, websocket: WebSocket) -> None:
         self.ws = websocket
-        self.mode = PipelineMode.VAANISTREAM_V4
+        self.mode = PipelineMode.VAANISTREAM_V5
         self.language = "hi-IN"
         self.dry_run = replay_default()
         self.pipeline = VoicePipeline(
@@ -178,7 +178,7 @@ class VoiceSession:
     async def handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
         if kind == "set_mode":
-            self.mode = PipelineMode.parse(message.get("mode") or "vaanistream_v4")
+            self.mode = PipelineMode.parse(message.get("mode") or "vaanistream_v5")
             self.pipeline.set_mode(self.mode)
             await self.send({"type": "mode", "mode": self.pipeline._canonical_mode()})
             return

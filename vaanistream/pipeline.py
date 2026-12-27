@@ -1,4 +1,4 @@
-"""Naive sequential and VaaniStream v1-v4 voice pipelines."""
+"""Naive sequential and VaaniStream v1-v5 voice pipelines."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Callable
 import numpy as np
 
 from vaanistream.audio import speech_pause_pcm, tone_wav_bytes
-from vaanistream.chunker import ClauseChunker, MicroChunker, split_clauses
+from vaanistream.chunker import AdaptiveChunker, ClauseChunker, MicroChunker, split_clauses
 from vaanistream.eot_fastpath import score_eot_fastpath
 from vaanistream.clients import SarvamClients
 from vaanistream.config import (
@@ -41,6 +41,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V2 = "vaanistream_v2"
     VAANISTREAM_V3 = "vaanistream_v3"
     VAANISTREAM_V4 = "vaanistream_v4"
+    VAANISTREAM_V5 = "vaanistream_v5"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -50,6 +51,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v5":
+            return cls.VAANISTREAM_V5
         if canonical == "vaanistream_v4":
             return cls.VAANISTREAM_V4
         if canonical == "vaanistream_v3":
@@ -71,6 +74,8 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V5:
+        key = "vaanistream_v5"
     elif parsed == PipelineMode.VAANISTREAM_V4:
         key = "vaanistream_v4"
     elif parsed == PipelineMode.VAANISTREAM_V3:
@@ -88,7 +93,7 @@ class VoicePipeline:
         api_key: str | None = None,
         dry_run: bool = False,
         debias: bool = False,
-        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V4,
+        mode: PipelineMode | str = PipelineMode.VAANISTREAM_V5,
         mock: bool | None = None,
         pool: HttpPool | None = None,
     ) -> None:
@@ -124,6 +129,8 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V5:
+            return "vaanistream_v5"
         if self.mode == PipelineMode.VAANISTREAM_V4:
             return "vaanistream_v4"
         if self.mode == PipelineMode.VAANISTREAM_V3:
@@ -234,7 +241,12 @@ class VoicePipeline:
 
         try:
             vad_started = time.perf_counter()
-            vad_mode = "naive" if self.mode == PipelineMode.NAIVE else "vaanistream"
+            if self.mode == PipelineMode.NAIVE:
+                vad_mode = "naive"
+            elif self.mode == PipelineMode.VAANISTREAM_V5:
+                vad_mode = "vaanistream_v5"
+            else:
+                vad_mode = "vaanistream"
             events, wait_ms = self.vad.endpoint_ms(pcm, mode=vad_mode)
             for event in events:
                 await emit(
@@ -276,6 +288,26 @@ class VoicePipeline:
                     transcript, prompt_id, tts_lang, index, emit
                 )
                 telemetry.clauses = [reply] if reply else []
+            elif self.mode == PipelineMode.VAANISTREAM_V5:
+                telemetry.prism_called = True
+                result = await self._speculative_v3_reply(
+                    transcript,
+                    prompt_id,
+                    tts_lang,
+                    language,
+                    index,
+                    emit,
+                    telemetry,
+                    adaptive=True,
+                )
+                if result is None:
+                    telemetry.total_ms = (time.perf_counter() - wall_started) * 1000.0
+                    if self.dry_run:
+                        telemetry.total_ms = dry_run_timings(self.mode, index)["prism_ms"]
+                    await emit({"type": "telemetry", **telemetry.to_dict()})
+                    return telemetry
+                reply, llm_ttft, tts_ttfb, audio_payload, clauses = result
+                telemetry.clauses = clauses
             elif self.mode == PipelineMode.VAANISTREAM_V4:
                 result = await self._v4_reply(
                     transcript, prompt_id, tts_lang, language, index, emit, telemetry
@@ -359,6 +391,11 @@ class VoicePipeline:
         prism = telemetry.prism_ms or 0.0
         llm = telemetry.llm_ttft_ms or 0.0
         tts = telemetry.tts_ttfb_ms or 0.0
+        if self.mode == PipelineMode.VAANISTREAM_V5:
+            telemetry.prism_overlap_ms = min(prism, llm)
+            tts_ready = llm + tts
+            telemetry.tts_wait_after_eot_ms = max(0.0, tts_ready - prism)
+            return vad + stt + max(prism, tts_ready)
         if self.mode == PipelineMode.VAANISTREAM_V4:
             local_ms = 1.2
             if telemetry.fast_path:
@@ -674,6 +711,7 @@ class VoicePipeline:
         emit: EventCallback,
         telemetry: TurnTelemetry,
         micro: bool = False,
+        adaptive: bool = False,
     ) -> tuple[str, float, float, dict[str, Any] | None, list[str]] | None:
         telemetry.speculative = True
         self._playback_gate_open = False
@@ -681,7 +719,12 @@ class VoicePipeline:
         buffer: list[dict[str, Any]] = []
         reply_parts: list[str] = []
         clauses: list[str] = []
-        chunker: ClauseChunker | MicroChunker = MicroChunker() if micro else ClauseChunker()
+        if adaptive:
+            chunker: ClauseChunker | MicroChunker | AdaptiveChunker = AdaptiveChunker()
+        elif micro:
+            chunker = MicroChunker()
+        else:
+            chunker = ClauseChunker()
         llm_ttft: float | None = None
         tts_ttfb: float | None = None
         first_audio: dict[str, Any] | None = None
@@ -739,7 +782,13 @@ class VoicePipeline:
                         reply_parts.append(token)
                         telemetry.buffered_tokens = len(buffer)
                         await emit({"type": "llm_token_buffered", "text": token, "n": len(buffer)})
-                        for clause in chunker.push(token):
+                        now_ms = time.perf_counter() * 1000.0
+                        pushed = (
+                            chunker.push(token, now_ms)
+                            if isinstance(chunker, AdaptiveChunker)
+                            else chunker.push(token)
+                        )
+                        for clause in pushed:
                             clauses.append(clause)
                             task = asyncio.create_task(
                                 synth_clause(clause, first=len(clauses) == 1)
@@ -757,11 +806,29 @@ class VoicePipeline:
             finally:
                 stream_done.set()
 
+        async def adaptive_watch() -> None:
+            if not isinstance(chunker, AdaptiveChunker):
+                return
+            while not stream_done.is_set():
+                if self._cancel.is_set():
+                    return
+                now_ms = time.perf_counter() * 1000.0
+                for clause in chunker.poll(now_ms):
+                    clauses.append(clause)
+                    task = asyncio.create_task(synth_clause(clause, first=len(clauses) == 1))
+                    self._track(task)
+                    tts_tasks.append(task)
+                    self._assistant_speaking = True
+                    self.vad.set_assistant_speaking(True)
+                await asyncio.sleep(0.02)
+
         prism_task = asyncio.create_task(self._score_prism(transcript, index))
         pump_task = asyncio.create_task(pump())
+        watch_task = asyncio.create_task(adaptive_watch())
         self._track(prism_task)
         self._track(pump_task)
-        await emit({"type": "speculative_start", "mode": "vaanistream_v3"})
+        self._track(watch_task)
+        await emit({"type": "speculative_start", "mode": self._canonical_mode()})
 
         try:
             prism = await prism_task
@@ -775,9 +842,10 @@ class VoicePipeline:
 
             if not prism.complete:
                 pump_task.cancel()
+                watch_task.cancel()
                 for task in tts_tasks:
                     task.cancel()
-                await asyncio.gather(pump_task, *tts_tasks, return_exceptions=True)
+                await asyncio.gather(pump_task, watch_task, *tts_tasks, return_exceptions=True)
                 wasted = len(buffer)
                 telemetry.speculative_cancels = 1
                 telemetry.wasted_tokens = wasted
@@ -821,6 +889,8 @@ class VoicePipeline:
 
             if not pump_task.done():
                 await pump_task
+            watch_task.cancel()
+            await asyncio.gather(watch_task, return_exceptions=True)
             if stream_error:
                 raise stream_error[0]
             for clause in chunker.flush():
@@ -844,9 +914,10 @@ class VoicePipeline:
             )
         except asyncio.CancelledError:
             pump_task.cancel()
+            watch_task.cancel()
             for task in tts_tasks:
                 task.cancel()
-            await asyncio.gather(pump_task, *tts_tasks, return_exceptions=True)
+            await asyncio.gather(pump_task, watch_task, *tts_tasks, return_exceptions=True)
             self._gated_audio.clear()
             telemetry.wasted_tokens = max(telemetry.wasted_tokens, len(buffer))
             telemetry.wasted_tts_chars = max(telemetry.wasted_tts_chars, synthesized_chars)
@@ -1112,7 +1183,12 @@ class VoicePipeline:
                 yield chunk
             return
         assert self.clients is not None
-        async for chunk in self.clients.tts_stream(clause, language_code=tts_lang):
+        stream = (
+            self.clients.tts_ws_or_http(clause, language_code=tts_lang)
+            if self.mode == PipelineMode.VAANISTREAM_V5
+            else self.clients.tts_stream(clause, language_code=tts_lang)
+        )
+        async for chunk in stream:
             yield chunk
 
     def _track(self, task: asyncio.Task[Any]) -> None:
