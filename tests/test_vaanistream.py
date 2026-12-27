@@ -341,6 +341,12 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert payload["vaanistream_v7"]["summary"]["ttfa_ms"]["p50"] is not None
     assert payload["vaanistream_v7"]["summary"]["stt_ms"]["p50"] < payload["vaanistream_v6"]["summary"]["stt_ms"]["p50"]
     assert payload["vaanistream_v7"]["summary"]["hesitation_cancel_accuracy"] == 1
+    assert payload["vaanistream_v8"]["summary"]["ttfa_ms"]["p50"] is not None
+    assert payload["vaanistream_v8"]["summary"]["stt_ms"]["p50"] < payload["vaanistream_v7"]["summary"]["stt_ms"]["p50"]
+    assert payload["vaanistream_v8"]["summary"]["hesitation_cancel_accuracy"] == 1
+    assert payload["vaanistream_v8"]["summary"]["false_early_commit_rate"] == 0
+    assert payload["vaanistream_v8"]["summary"]["wasted_tts_chars"] < payload["vaanistream_v7"]["summary"]["wasted_tts_chars"]
+    assert payload["vaanistream_v8"]["summary"]["tts_wait_after_eot_ms"]["p50"] == 0
     assert "pareto" in payload
 
 
@@ -352,12 +358,13 @@ def test_health_and_demo_routes() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["ok"] is True
-    assert body["version"] == "0.8.0"
+    assert body["version"] == "0.9.0"
     assert "vaanistream_v3" in body["modes"]
     assert "vaanistream_v4" in body["modes"]
     assert "vaanistream_v5" in body["modes"]
     assert "vaanistream_v6" in body["modes"]
     assert "vaanistream_v7" in body["modes"]
+    assert "vaanistream_v8" in body["modes"]
     assert "hi-IN" in body["languages"]
     assert "od-IN" in body["languages"]
     assert body["replay"] is True
@@ -370,6 +377,8 @@ def test_health_and_demo_routes() -> None:
     assert "v5 Adaptive WS" in index.text
     assert "v6 Pre-silence" in index.text
     assert "v7 Stream STT" in index.text
+    assert "v8 Stability Gate" in index.text
+    assert "v8 Stability Gate" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
     assert len(langs.json()["languages"]) == 10
@@ -839,3 +848,94 @@ async def test_v7_cancels_asr_punctuated_hesitations() -> None:
         assert telemetry.reply is None, prompt["id"]
         assert telemetry.speculative_cancels >= 1, prompt["id"]
     await pipeline.aclose()
+
+
+def test_stability_gate_requires_agreeing_prefixes_or_hold() -> None:
+    from vaanistream.stability_gate import StabilityGate
+
+    gate = StabilityGate()
+    assert gate.observe("Bhai Redis aur Memcached kya", 0.0) is False
+    assert gate.observe("Bhai Redis aur Memcached difference", 20.0) is True
+    assert gate.reason == "agreeing-prefixes"
+
+    filler = StabilityGate()
+    assert filler.observe("Bhai Redis aur Memcached mein, matlab", 0.0) is False
+    assert filler.observe("Bhai Redis aur Memcached mein, matlab", 20.0) is False
+    assert filler.observe("Bhai Redis aur Memcached mein, matlab", 90.0) is False
+
+    hold = StabilityGate()
+    assert hold.observe("Kal subah 9 baje cab book", 0.0) is False
+    assert hold.observe("Kal subah 9 baje cab book", 80.0, repeat_counts=False) is True
+    assert hold.reason == "stability-hold"
+
+
+@pytest.mark.asyncio
+async def test_v8_stability_gate_cuts_wasted_tts_on_unstable_partials() -> None:
+    v7 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V7)
+    v8 = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V8)
+    prompt = next(item for item in hesitation_prompts("hi-IN"))
+    aborted_v7 = await v7.run_prompt_turn(prompt)
+    aborted_v8 = await v8.run_prompt_turn(prompt)
+    assert aborted_v7.eot_confirmed is False
+    assert aborted_v8.eot_confirmed is False
+    assert aborted_v8.tts_stability_gated is True
+    assert aborted_v8.wasted_tts_chars < aborted_v7.wasted_tts_chars
+    assert aborted_v8.wasted_tts_chars == 0
+    confirmed = await v8.run_prompt_turn(prompt_by_id("hi-IN-eot-redis"))
+    assert confirmed.eot_confirmed is True
+    assert confirmed.stt_frame_ms == 40
+    assert confirmed.tts_wait_after_eot_ms == 0
+    assert confirmed.false_early_commit is False
+    await v7.aclose()
+    await v8.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v8_cancels_all_indic_hesitations_without_false_commit() -> None:
+    pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V8)
+    for code in language_codes():
+        prompt = dict(next(item for item in hesitation_prompts(code)))
+        prompt["text"] = prompt["text"].rstrip(".") + "."
+        telemetry = await pipeline.run_prompt_turn(prompt)
+        assert telemetry.eot_confirmed is False, prompt["id"]
+        assert telemetry.reply is None, prompt["id"]
+        assert telemetry.false_early_commit is False, prompt["id"]
+        assert telemetry.speculative_cancels >= 1, prompt["id"]
+        assert telemetry.wasted_tts_chars == 0, prompt["id"]
+    await pipeline.aclose()
+
+
+@pytest.mark.asyncio
+async def test_v8_stt_uses_40ms_frames_and_immediate_flush(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vaanistream.stt_ws import StreamingSttSocket
+
+    sent: list[dict] = []
+
+    class FakeSocket:
+        def __init__(self) -> None:
+            self._queue: asyncio.Queue[str] = asyncio.Queue()
+
+        async def send(self, payload: str) -> None:
+            message = json.loads(payload)
+            sent.append(message)
+            if message.get("type") == "flush":
+                await self._queue.put(json.dumps({"data": {"transcript": "namaste ji"}}))
+
+        async def recv(self) -> str:
+            return await self._queue.get()
+
+        async def close(self) -> None:
+            return None
+
+    async def fake_connect(*_args, **_kwargs):
+        return FakeSocket()
+
+    monkeypatch.setattr("websockets.connect", fake_connect)
+    pcm = speech_pause_pcm(speech_ms=200, pause_ms=90)
+    result = await StreamingSttSocket("test-key").transcribe(pcm, language_code="hi-IN", chunk_ms=40)
+    audio_frames = [item for item in sent if "audio" in item]
+    assert result["frame_ms"] == 40
+    assert result["flush_immediate"] is True
+    assert result["transcript"] == "namaste ji"
+    assert sent[-1] == {"type": "flush"}
+    assert len(audio_frames) >= 4

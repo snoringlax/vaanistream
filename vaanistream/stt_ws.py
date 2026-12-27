@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 import numpy as np
 
 from vaanistream.audio import as_int16, pcm_to_wav_bytes
-from vaanistream.config import SAMPLE_RATE, STT_MODEL, STT_STREAM_WS_URL
+from vaanistream.config import SAMPLE_RATE, STT_FRAME_MS, STT_MODEL, STT_STREAM_WS_URL
 
 log = logging.getLogger("vaanistream.stt_ws")
 
@@ -52,7 +52,8 @@ class StreamingSttSocket:
         pcm: np.ndarray | bytes,
         language_code: str = "hi-IN",
         on_partial: PartialCallback | None = None,
-        chunk_ms: int = 100,
+        chunk_ms: int = STT_FRAME_MS,
+        flush_immediately: bool = True,
     ) -> dict[str, Any]:
         import websockets
 
@@ -82,6 +83,20 @@ class StreamingSttSocket:
         partials: list[str] = []
         final = ""
         chunk_samples = max(1, SAMPLE_RATE * chunk_ms // 1000)
+        stop_reader = asyncio.Event()
+
+        async def _reader() -> None:
+            while not stop_reader.is_set():
+                text = await _recv_transcript(ws, timeout=0.05)
+                if not text:
+                    continue
+                partials.append(text)
+                if on_partial is not None:
+                    result = on_partial(text)
+                    if asyncio.iscoroutine(result):
+                        await result
+
+        reader = asyncio.create_task(_reader())
         try:
             for start in range(0, samples.size, chunk_samples):
                 piece = samples[start : start + chunk_samples]
@@ -98,21 +113,20 @@ class StreamingSttSocket:
                 if piece.size:
                     payload["audio"]["data"] = base64.b64encode(pcm_to_wav_bytes(piece)).decode("ascii")
                 await ws.send(json.dumps(payload))
-                await _drain(ws, partials, on_partial, timeout=0.01)
+                # Zero client-side pacing: the next 40 ms frame goes out immediately.
 
+            # VAD has already ended the utterance. Flush the socket at once.
+            seen_before_flush = len(partials)
             flush_started = time.perf_counter()
             await ws.send(json.dumps({"type": "flush"}))
             deadline = time.perf_counter() + 4.0
             while time.perf_counter() < deadline:
-                text = await _recv_transcript(ws, timeout=0.4)
-                if text:
-                    final = text
-                    partials.append(text)
-                    if on_partial is not None:
-                        result = on_partial(text)
-                        if asyncio.iscoroutine(result):
-                            await result
+                if len(partials) > seen_before_flush:
+                    final = partials[-1]
                     break
+                await asyncio.sleep(0.01)
+            if not final and partials:
+                final = partials[-1]
             finalize_ms = (time.perf_counter() - flush_started) * 1000.0
             if not final:
                 raise SttWebSocketError("streaming STT returned no transcript after flush")
@@ -123,8 +137,13 @@ class StreamingSttSocket:
                 "latency_ms": finalize_ms,
                 "finalize_ms": finalize_ms,
                 "transport": "websocket",
+                "frame_ms": chunk_ms,
+                "flush_immediate": True,
             }
         finally:
+            stop_reader.set()
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
             try:
                 await ws.close()
             except Exception:  # noqa: BLE001
@@ -143,6 +162,8 @@ async def _drain(ws: Any, partials: list[str], on_partial: PartialCallback | Non
 
 
 async def _recv_transcript(ws: Any, timeout: float) -> str:
+    if timeout <= 0:
+        return ""
     try:
         raw = await asyncio.wait_for(ws.recv(), timeout=timeout)
     except (asyncio.TimeoutError, TimeoutError):

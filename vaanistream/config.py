@@ -26,6 +26,8 @@ NAIVE_SILENCE_MS = 600
 SHORT_PAUSE_MS = 180
 PRE_VAD_PAUSE_MS = 90
 PREFILL_LEAD_MS = 180
+STT_FRAME_MS = 40
+STABILITY_HOLD_MS = 70
 ADAPTIVE_FLUSH_WORDS = 8
 ADAPTIVE_FLUSH_MS = 220
 LONG_SILENCE_MS = 600
@@ -154,6 +156,15 @@ MOCK_LIVE = {
         "tts_ttfb_ms": 286.0,
         "prefill_lead_ms": 180.0,
     },
+    "vaanistream_v8": {
+        "vad_ms": 90.0,
+        "prism_ms": 1315.2,
+        "stt_ms": 120.0,
+        "llm_ttft_ms": 718.3,
+        "first_chunk_ms": 520.0,
+        "tts_ttfb_ms": 286.0,
+        "prefill_lead_ms": 180.0,
+    },
     "prism_p95_ms": 1466.3,
 }
 
@@ -181,11 +192,14 @@ MODE_ALIASES = {
     "vaanistream_v7": "vaanistream_v7",
     "v7": "vaanistream_v7",
     "streamstt": "vaanistream_v7",
+    "vaanistream_v8": "vaanistream_v8",
+    "v8": "vaanistream_v8",
+    "stable": "vaanistream_v8",
 }
 
 
 def canonical_mode(mode: str | None) -> str:
-    key = (mode or "vaanistream_v7").strip().lower()
+    key = (mode or "vaanistream_v8").strip().lower()
     if key not in MODE_ALIASES:
         raise ValueError(f"unknown pipeline mode: {mode}")
     return MODE_ALIASES[key]

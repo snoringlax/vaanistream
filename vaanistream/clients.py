@@ -170,11 +170,13 @@ class SarvamClients:
         pcm: Any,
         language_code: str = "hi-IN",
         on_partial: Any = None,
+        chunk_ms: int | None = None,
     ) -> dict[str, Any]:
         try:
-            result = await self.stt_socket.transcribe(
-                pcm, language_code=language_code, on_partial=on_partial
-            )
+            kwargs = {"language_code": language_code, "on_partial": on_partial}
+            if chunk_ms is not None:
+                kwargs["chunk_ms"] = chunk_ms
+            result = await self.stt_socket.transcribe(pcm, **kwargs)
             self.last_stt_transport = "websocket"
             return result
         except Exception as exc:  # noqa: BLE001

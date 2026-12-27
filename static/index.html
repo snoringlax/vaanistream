@@ -187,7 +187,8 @@
       <button data-mode="vaanistream_v4" id="modeV4">v4 Micro+Fast EOT</button>
       <button data-mode="vaanistream_v5" id="modeV5">v5 Adaptive WS</button>
       <button data-mode="vaanistream_v6" id="modeV6">v6 Pre-silence</button>
-      <button data-mode="vaanistream_v7" id="modeV7" class="active">v7 Stream STT</button>
+      <button data-mode="vaanistream_v7" id="modeV7">v7 Stream STT</button>
+      <button data-mode="vaanistream_v8" id="modeV8" class="active">v8 Stability Gate</button>
     </div>
     <div class="replay" id="runtimeBadge">Replay/Demo</div>
     <div class="badge" id="ttfaBadge">live TTFA: —</div>
@@ -251,26 +252,30 @@
         <div class="bar-label" id="v7Label">v7 streaming STT: —</div>
         <div class="bar" id="v7Bar"></div>
       </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v8Label">v8 stability-gated TTS: —</div>
+        <div class="bar" id="v8Bar"></div>
+      </div>
       <h2>PER-STAGE NUMBERS</h2>
       <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>stage</th><th>naive p50</th><th>v1 p50</th><th>v2 p50</th><th>v3 p50</th><th>v4 p50</th><th>v5 p50</th><th>v6 p50</th><th>v7 p50</th><th>naive p95</th><th>v1 p95</th><th>v2 p95</th><th>v3 p95</th><th>v4 p95</th><th>v5 p95</th><th>v6 p95</th><th>v7 p95</th></tr>
+          <tr><th>stage</th><th>naive p50</th><th>v1 p50</th><th>v2 p50</th><th>v3 p50</th><th>v4 p50</th><th>v5 p50</th><th>v6 p50</th><th>v7 p50</th><th>v8 p50</th><th>naive p95</th><th>v1 p95</th><th>v2 p95</th><th>v3 p95</th><th>v4 p95</th><th>v5 p95</th><th>v6 p95</th><th>v7 p95</th><th>v8 p95</th></tr>
         </thead>
         <tbody id="stageTable">
-          <tr><td colspan="17">Run a turn or the 8-way benchmark to fill this table.</td></tr>
+          <tr><td colspan="19">Run a turn or the 9-way benchmark to fill this table.</td></tr>
         </tbody>
       </table>
       </div>
       <div class="row" style="margin-top:12px">
-        <button class="action ghost" id="benchBtn">Run 8-way bench</button>
+        <button class="action ghost" id="benchBtn">Run 9-way bench</button>
         <button class="action ghost" id="exportBtn">Export JSON</button>
       </div>
     </section>
   </main>
   <script>
     const state = {
-      mode: "vaanistream_v7",
+      mode: "vaanistream_v8",
       language: "hi-IN",
       ws: null,
       micOn: false,
@@ -278,7 +283,7 @@
       processor: null,
       source: null,
       stream: null,
-      lastTelemetry: { naive: null, vaanistream_v1: null, vaanistream_v2: null, vaanistream_v3: null, vaanistream_v4: null, vaanistream_v5: null, vaanistream_v6: null, vaanistream_v7: null },
+      lastTelemetry: { naive: null, vaanistream_v1: null, vaanistream_v2: null, vaanistream_v3: null, vaanistream_v4: null, vaanistream_v5: null, vaanistream_v6: null, vaanistream_v7: null, vaanistream_v8: null },
       lastBench: null,
       playback: null,
       replay: true,
@@ -320,6 +325,7 @@
       $("modeV5").classList.toggle("active", mode === "vaanistream_v5");
       $("modeV6").classList.toggle("active", mode === "vaanistream_v6");
       $("modeV7").classList.toggle("active", mode === "vaanistream_v7");
+      $("modeV8").classList.toggle("active", mode === "vaanistream_v8");
       send({ type: "set_mode", mode });
     }
 
@@ -363,7 +369,7 @@
       ];
       for (const [name, value] of stages) {
         const seg = document.createElement("div");
-        const overlap = name === "prism" && (tel.mode === "vaanistream_v2" || tel.mode === "vaanistream_v3" || tel.mode === "vaanistream_v5" || tel.mode === "vaanistream_v6" || tel.mode === "vaanistream_v7" || (tel.mode === "vaanistream_v4" && !tel.fast_path));
+        const overlap = name === "prism" && (tel.mode === "vaanistream_v2" || tel.mode === "vaanistream_v3" || tel.mode === "vaanistream_v5" || tel.mode === "vaanistream_v6" || tel.mode === "vaanistream_v7" || tel.mode === "vaanistream_v8" || (tel.mode === "vaanistream_v4" && !tel.fast_path));
         seg.className = `seg ${overlap ? "overlap" : name}`;
         const width = Math.max(2, ((value || 0) / maxMs) * 100);
         seg.style.width = `${width}%`;
@@ -393,7 +399,8 @@
       const v5 = state.lastTelemetry.vaanistream_v5;
       const v6 = state.lastTelemetry.vaanistream_v6;
       const v7 = state.lastTelemetry.vaanistream_v7;
-      const maxMs = Math.max(400, naive?.ttfa_ms || 0, v1?.ttfa_ms || 0, v2?.ttfa_ms || 0, v3?.ttfa_ms || 0, v4?.ttfa_ms || 0, v5?.ttfa_ms || 0, v6?.ttfa_ms || 0, v7?.ttfa_ms || 0, 5200);
+      const v8 = state.lastTelemetry.vaanistream_v8;
+      const maxMs = Math.max(400, naive?.ttfa_ms || 0, v1?.ttfa_ms || 0, v2?.ttfa_ms || 0, v3?.ttfa_ms || 0, v4?.ttfa_ms || 0, v5?.ttfa_ms || 0, v6?.ttfa_ms || 0, v7?.ttfa_ms || 0, v8?.ttfa_ms || 0, 5200);
       $("naiveLabel").textContent = naive ? `Naive sequential: ${Number(naive.ttfa_ms).toFixed(1)} ms TTFA` : "Naive sequential: —";
       $("v1Label").textContent = v1 ? `v1 serial Prism + clause TTS: ${Number(v1.ttfa_ms).toFixed(1)} ms TTFA` : "v1 serial Prism + clause TTS: —";
       $("v2Label").textContent = v2
@@ -427,6 +434,12 @@
           (v7.stt_transport ? ` · ${v7.stt_transport}` : "") +
           (v7.speculative_cancels ? ` · wasted tokens ${v7.wasted_tokens} · wasted TTS chars ${v7.wasted_tts_chars}` : "")
         : "v7 streaming STT: —";
+      $("v8Label").textContent = v8
+        ? `v8 stability-gated TTS: ${v8.ttfa_ms == null ? "cancelled" : Number(v8.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v8.stt_frame_ms ? ` · ${v8.stt_frame_ms} ms frames` : "") +
+          (v8.stability_reason ? ` · gate ${v8.stability_reason}` : "") +
+          (v8.speculative_cancels ? ` · wasted tokens ${v8.wasted_tokens} · wasted TTS chars ${v8.wasted_tts_chars}` : "")
+        : "v8 stability-gated TTS: —";
       renderBar($("naiveBar"), naive, maxMs);
       renderBar($("v1Bar"), v1, maxMs);
       renderBar($("v2Bar"), v2, maxMs);
@@ -435,6 +448,7 @@
       renderBar($("v5Bar"), v5, maxMs);
       renderBar($("v6Bar"), v6, maxMs);
       renderBar($("v7Bar"), v7, maxMs);
+      renderBar($("v8Bar"), v8, maxMs);
       if (tel.ttfa_ms != null) {
         $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${mode})`;
         setGauge(tel.ttfa_ms, mode);
@@ -462,8 +476,9 @@
         const v5 = payload.vaanistream_v5.summary[key];
         const v6 = payload.vaanistream_v6.summary[key];
         const v7 = payload.vaanistream_v7.summary[key];
+        const v8 = payload.vaanistream_v8.summary[key];
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v1.p50)}</td><td>${fmt(v2.p50)}</td><td>${fmt(v3.p50)}</td><td>${fmt(v4.p50)}</td><td>${fmt(v5.p50)}</td><td>${fmt(v6.p50)}</td><td>${fmt(v7.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v1.p95)}</td><td>${fmt(v2.p95)}</td><td>${fmt(v3.p95)}</td><td>${fmt(v4.p95)}</td><td>${fmt(v5.p95)}</td><td>${fmt(v6.p95)}</td><td>${fmt(v7.p95)}</td>`;
+        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v1.p50)}</td><td>${fmt(v2.p50)}</td><td>${fmt(v3.p50)}</td><td>${fmt(v4.p50)}</td><td>${fmt(v5.p50)}</td><td>${fmt(v6.p50)}</td><td>${fmt(v7.p50)}</td><td>${fmt(v8.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v1.p95)}</td><td>${fmt(v2.p95)}</td><td>${fmt(v3.p95)}</td><td>${fmt(v4.p95)}</td><td>${fmt(v5.p95)}</td><td>${fmt(v6.p95)}</td><td>${fmt(v7.p95)}</td><td>${fmt(v8.p95)}</td>`;
         body.appendChild(tr);
       }
       const naiveTurn = (payload.naive.turns || []).find((t) => t.kind !== "hesitation");
@@ -474,6 +489,7 @@
       const v5Turn = (payload.vaanistream_v5.turns || []).find((t) => t.kind !== "hesitation");
       const v6Turn = (payload.vaanistream_v6.turns || []).find((t) => t.kind !== "hesitation");
       const v7Turn = (payload.vaanistream_v7.turns || []).find((t) => t.kind !== "hesitation");
+      const v8Turn = (payload.vaanistream_v8.turns || []).find((t) => t.kind !== "hesitation");
       if (naiveTurn) state.lastTelemetry.naive = naiveTurn;
       if (v1Turn) state.lastTelemetry.vaanistream_v1 = v1Turn;
       if (v2Turn) state.lastTelemetry.vaanistream_v2 = v2Turn;
@@ -482,8 +498,9 @@
       if (v5Turn) state.lastTelemetry.vaanistream_v5 = v5Turn;
       if (v6Turn) state.lastTelemetry.vaanistream_v6 = v6Turn;
       if (v7Turn) state.lastTelemetry.vaanistream_v7 = v7Turn;
-      if (v7Turn) renderTelemetry(v7Turn);
-      logEvent(`bench v7 ttfa=${payload.vaanistream_v7.summary.ttfa_ms.p50} stt=${payload.vaanistream_v7.summary.stt_ms.p50} wasted_tts_chars=${payload.vaanistream_v7.summary.wasted_tts_chars}`);
+      if (v8Turn) state.lastTelemetry.vaanistream_v8 = v8Turn;
+      if (v8Turn) renderTelemetry(v8Turn);
+      logEvent(`bench v8 ttfa=${payload.vaanistream_v8.summary.ttfa_ms.p50} stt=${payload.vaanistream_v8.summary.stt_ms.p50} wasted_tts_chars=${payload.vaanistream_v8.summary.wasted_tts_chars}`);
     }
 
     function fmt(value) {
@@ -555,6 +572,14 @@
       }
       if (msg.type === "stt_partial") {
         logEvent(`stt partial (${msg.transport}): ${msg.text}`);
+        return;
+      }
+      if (msg.type === "stability_gate") {
+        logEvent(`v8 stability gate opened=${msg.opened} reason=${msg.reason}`);
+        return;
+      }
+      if (msg.type === "tts_stability_hold") {
+        logEvent(`v8 held TTS until partials stabilize: ${msg.clause}`);
         return;
       }
       if (msg.type === "presilence_prefill") {
@@ -705,6 +730,7 @@
     $("modeV5").onclick = () => setMode("vaanistream_v5");
     $("modeV6").onclick = () => setMode("vaanistream_v6");
     $("modeV7").onclick = () => setMode("vaanistream_v7");
+    $("modeV8").onclick = () => setMode("vaanistream_v8");
     $("langSelect").onchange = (ev) => {
       state.language = ev.target.value;
       send({ type: "set_language", language: state.language });
