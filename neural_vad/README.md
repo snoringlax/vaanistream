@@ -6,10 +6,27 @@ integer Open Neural Network Exchange file smaller than 100 KB. Inference
 keeps a recurrent hidden state from one 20 ms frame to the next, so the
 detector can sit on the live microphone path.
 
-The network has about 41 thousand parameters: three causal depthwise
+The default `small` network has 41,457 parameters: three causal depthwise
 separable one-dimensional convolutions, one gated recurrent unit with
-hidden size 64, and a linear speech logit. Future audio never changes a
-past frame score.
+hidden size 64, and a linear speech logit. `--preset max100k` widens the
+same causal stack to about 68.8 thousand parameters so the integer model
+can use more of the 100 KB budget. Future audio never changes a past
+frame score.
+
+## First real-speech result
+
+On 1,900 real utterances (English LibriSpeech plus Hindi/Hinglish Sorika
+Vaani-v3) mixed with LibriVAD noise and OpenSLR room echoes, the 63.84 KB
+INT8 `small` model reached **0.888 ROC-AUC** versus Silero's **0.896** on
+480 held-out clips. The same run already beat Silero on clean audio
+(0.907 vs 0.903) and on 0 dB false-alarm rate at 1 percent miss
+(0.579 vs 0.609).
+
+That first run selected checkpoints from synthetic validation loss, never
+trained on pure background-noise negatives, and left about 36 KB of the
+100 KB budget unused. This folder now holds out a real-speech validation
+split, mixes pure-noise negatives, and offers the `max100k` preset so the
+next real-speech train can close the remaining gap.
 
 ## Setup
 
@@ -41,10 +58,12 @@ python -m neural_vad.benchmark --synthetic --model neural_vad/artifacts/vad_int8
 The export step prints the parameter count and the file size in kilobytes,
 then asserts that the integer model is smaller than 100 KB. It also checks
 that batch PyTorch scores and frame-by-frame Open Neural Network Exchange
-scores stay close.
+scores stay close. The checkpoint stores the architecture preset, so
+export and `NeuralVadRuntime` rebuild the same network without extra flags.
 
-`pytest tests/test_neural_vad.py` runs the same synthetic train, export,
-size check, streaming inference, and benchmark path.
+`pytest tests/test_neural_vad.py` runs the synthetic train, export, size
+check, streaming inference, real-speech validation split, pure-noise
+negatives, `max100k` export, AVA-Speech CSV parsing, and benchmark path.
 
 ## Download the starter mix
 
@@ -92,20 +111,40 @@ installed.
 On-the-fly augmentation mixes background noise at a random
 signal-to-noise ratio from -5 dB to +20 dB, convolves a room impulse
 response, applies random gain, and sometimes simulates 8 kHz telephony.
+`--pure-noise-ratio 0.15` adds pure background-noise, room-echoed noise,
+and silence clips with all-zero frame labels. Light SpecAugment frequency
+masking is applied on the training features.
+
+When `--data-root` or `--hf-datasets` is set, training holds out a
+deterministic real-speech validation split (`--val-fraction 0.1`, or an
+explicit `--val-dir`) and writes `best.pt` from the best real-speech
+validation ROC-AUC. `--synthetic` still selects by synthetic validation
+loss. Epoch logs flush immediately so a long run streams live progress.
+
+`--max-ram-clips` bounds the processed-clip cache. Local wav files stay
+on disk and load lazily, so 10,000+ utterances can train inside 15 GB RAM.
 
 ```bash
 python -m neural_vad.train \
+  --preset max100k \
   --data-root data/neural_vad \
   --hf-datasets librivad,vaani,kathbath,vaani_v3 \
   --max-hf-items 512 \
   --noise-dir data/neural_vad/noise \
   --rir-dir data/neural_vad/rir \
+  --val-fraction 0.1 \
+  --pure-noise-ratio 0.15 \
+  --max-ram-clips 256 \
   --epochs 20 \
   --qat-epochs 2 \
   --batch-size 16 \
   --device auto \
   --out neural_vad/artifacts
 ```
+
+`--preset small` keeps the original 41,457-parameter / ~64 KB model.
+`--preset max100k` targets about 65,000-75,000 parameters so the INT8
+export lands near 82-95 KB and still strictly under 100 KB.
 
 Training uses binary cross-entropy, an optional soft distillation term
 (`--distill-weight`), a cosine learning-rate schedule, checkpointing, and
@@ -119,9 +158,10 @@ python -m neural_vad.export \
   --out neural_vad/artifacts/vad_int8.onnx
 ```
 
-The exporter unrolls the gated recurrent unit into matrix multiplies so
-the integer kernels can quantize those weights, writes the 8-bit model,
-prints the exact size, and hard-fails if the file is 100 KB or larger.
+The exporter reads the preset from the checkpoint, unrolls the gated
+recurrent unit into matrix multiplies so the integer kernels can quantize
+those weights, writes the 8-bit model, prints the exact size, and
+hard-fails if the file is 100 KB or larger.
 
 ## Benchmark against Silero
 
@@ -131,14 +171,27 @@ python -m neural_vad.benchmark \
   --eval-dir data/neural_vad/eval
 ```
 
-`--eval-dir` accepts AVA-Speech style comma-separated labels or a folder
-of wav files with sidecar labels. `--synthetic` builds a held-out mixture
-set when you only need a smoke comparison.
+`--eval-dir` accepts a folder of wav files with sidecar labels.
+AVA-Speech human labels can be passed directly:
+
+```bash
+python -m neural_vad.benchmark \
+  --model neural_vad/artifacts/vad_int8.onnx \
+  --ava-csv data/ava/ava_speech_labels_v1.csv \
+  --ava-audio-dir data/ava/wav
+```
+
+The CSV rows are `video_id, start_sec, end_sec, label`.
+`CLEAN_SPEECH`, `SPEECH_WITH_MUSIC`, and `SPEECH_WITH_NOISE` map to
+speech. `NO_SPEECH` maps to non-speech. `--synthetic` builds a held-out
+mixture set when you only need a smoke comparison.
 
 The report is a Markdown table with model size in kilobytes, parameter
 count, area under the receiver operating characteristic curve, F1 score,
-false-alarm rate at 1 percent and 5 percent miss rate, and CPU latency in
-milliseconds per frame. Silero is skipped only when the package and
+false-alarm rate at 1 percent and 5 percent miss rate, CPU latency in
+milliseconds per frame, total evaluated hours, and total frames. JSON
+output includes the same `hours` and `frames` fields plus per-language
+and per-SNR breakdowns. Silero is skipped only when the package and
 `torch.hub` weights are both unavailable. The VaaniStream digital signal
 processing baseline in `vaanistream/vad.py` is always included.
 
@@ -146,6 +199,10 @@ Silero scores 32 ms windows. Those scores are aligned onto the 20 ms
 label grid before the metrics are computed. Neural and digital signal
 processing latency is measured per 20 ms frame, including feature
 extraction for the neural model.
+
+For a multi-hour real-speech comparison, point `--eval-dir` or
+`--ava-csv` at the full held-out set. The Markdown report prints the
+evaluated hours before the metric table.
 
 ## Drop-in streaming runtime
 
@@ -160,4 +217,7 @@ for frame in frames:  # 20 ms, 16 kHz PCM
 
 `NeuralVadRuntime` extracts causal log-mel features, runs the integer
 session, and applies dual-threshold hysteresis plus hangover so a short
-dip inside a word does not chatter the speech flag.
+dip inside a word does not chatter the speech flag. Cache shapes come
+from the Open Neural Network Exchange session, with the export sidecar
+JSON as a fallback, so both `small` and `max100k` models load without a
+manual architecture flag.

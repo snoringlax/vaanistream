@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import tempfile
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from neural_vad.model import (
     NeuralVad,
     StreamingOnnxModule,
     assert_parameter_budget,
+    config_from_checkpoint,
     count_parameters,
 )
 from neural_vad.runtime import NeuralVadRuntime, TorchStreamingRuntime
@@ -25,9 +27,31 @@ INPUT_NAMES = ["feat", "cache0", "cache1", "cache2", "h_in"]
 OUTPUT_NAMES = ["prob", "cache0_out", "cache1_out", "cache2_out", "h_out"]
 
 
+def sidecar_path(onnx_path: str | Path) -> Path:
+    path = Path(onnx_path)
+    return path.with_suffix(path.suffix + ".json")
+
+
+def write_model_sidecar(onnx_path: str | Path, model: NeuralVad, extra: dict | None = None) -> Path:
+    payload = {
+        "config": model.architecture_config(),
+        "parameters": count_parameters(model),
+        "n_mels": model.n_mels,
+        "conv_channels": model.conv_channels,
+        "gru_hidden": model.gru_hidden,
+        "preset": model.preset,
+    }
+    if extra:
+        payload.update(extra)
+    path = sidecar_path(onnx_path)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
 def load_model(checkpoint: str | Path) -> NeuralVad:
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
-    model = NeuralVad()
+    config = config_from_checkpoint(payload if isinstance(payload, dict) else {})
+    model = NeuralVad.from_config(config)
     state = payload["model"] if isinstance(payload, dict) and "model" in payload else payload
     model.load_state_dict(state)
     model.eval()
@@ -254,6 +278,7 @@ def export_checkpoint(
 
     size_bytes = onnx_path.stat().st_size
     size_kb = size_bytes / 1024.0
+    print(f"preset: {model.preset}")
     print(f"parameters: {n_params}")
     print(f"fp32 onnx: {fp32_size / 1024.0:.2f} KB")
     print(f"int8 onnx: {size_kb:.2f} KB ({size_bytes} bytes)")
@@ -261,6 +286,11 @@ def export_checkpoint(
         raise AssertionError(
             f"INT8 ONNX size {size_bytes} bytes is not < {MAX_ONNX_BYTES} (100 KB)"
         )
+    write_model_sidecar(
+        onnx_path,
+        model,
+        extra={"int8_bytes": size_bytes, "int8_kb": size_kb, "checkpoint": str(checkpoint)},
+    )
 
     parity = {"max_abs": 0.0, "mean_abs": 0.0, "frames": 0.0}
     if not skip_parity:

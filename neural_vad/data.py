@@ -14,16 +14,168 @@ from __future__ import annotations
 import json
 import math
 import os
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 import numpy as np
 
-from neural_vad.config import HF_DATASETS, HOP_LENGTH, SAMPLE_RATE
+from neural_vad.config import AVA_SPEECH_LABELS, HF_DATASETS, HOP_LENGTH, SAMPLE_RATE
 from neural_vad.features import as_float_mono, extract_logmel, frame_energy_labels
 
 AUDIO_SUFFIXES = {".wav", ".flac", ".ogg", ".mp3"}
+NON_SPEECH_DIR_NAMES = {"noise", "musan", "rir", "rirs", "demand", "eval", "rir_noise"}
+SPEECH_LABELS = {
+    "speech",
+    "1",
+    "true",
+    "spk",
+    "voice",
+    "clean_speech",
+    "speech_with_music",
+    "speech_with_noise",
+}
+NONSPEECH_LABELS = {
+    "0",
+    "false",
+    "silence",
+    "nonspeech",
+    "non_speech",
+    "no_speech",
+    "noise",
+}
+LANGUAGE_ALIASES = {
+    "en": "en",
+    "eng": "en",
+    "english": "en",
+    "hi": "hi",
+    "hin": "hi",
+    "hindi": "hi",
+    "hinglish": "hinglish",
+    "ta": "ta",
+    "tamil": "ta",
+    "te": "te",
+    "telugu": "te",
+    "bn": "bn",
+    "bengali": "bn",
+    "mr": "mr",
+    "marathi": "mr",
+    "gu": "gu",
+    "gujarati": "gu",
+    "kn": "kn",
+    "kannada": "kn",
+    "ml": "ml",
+    "malayalam": "ml",
+    "pa": "pa",
+    "punjabi": "pa",
+}
+
+
+class LruArrayCache:
+    """Tiny LRU cache so noise / impulse-response files cannot pin all of RAM."""
+
+    def __init__(self, max_items: int = 32) -> None:
+        self.max_items = max(1, int(max_items))
+        self._data: OrderedDict[Any, Any] = OrderedDict()
+
+    def get(self, key: Any) -> Any | None:
+        if key not in self._data:
+            return None
+        self._data.move_to_end(key)
+        return self._data[key]
+
+    def put(self, key: Any, value: Any) -> Any:
+        self._data[key] = value
+        self._data.move_to_end(key)
+        while len(self._data) > self.max_items:
+            self._data.popitem(last=False)
+        return value
+
+    def __contains__(self, key: Any) -> bool:
+        return key in self._data
+
+
+def is_speech_label(label: str) -> bool:
+    key = str(label).strip().lower().replace("-", "_").replace(" ", "_")
+    if key in NONSPEECH_LABELS or key.startswith("no_"):
+        return False
+    if key in SPEECH_LABELS:
+        return True
+    mapped = AVA_SPEECH_LABELS.get(str(label).strip().upper())
+    if mapped is not None:
+        return bool(mapped)
+    return "speech" in key and "no_speech" not in key
+
+
+def infer_language(path: str | Path | None, fallback: str = "unknown") -> str:
+    if path is None:
+        return fallback
+    for part in Path(path).parts:
+        key = part.lower().replace("-", "_")
+        if key in LANGUAGE_ALIASES:
+            return LANGUAGE_ALIASES[key]
+        for alias, language in LANGUAGE_ALIASES.items():
+            if key.startswith(alias + "_") or key.endswith("_" + alias):
+                return language
+    return fallback
+
+
+def infer_snr_db(path: str | Path | None) -> float | None:
+    if path is None:
+        return None
+    text = str(path).lower().replace("-", "_")
+    for token in Path(path).parts:
+        lowered = token.lower().replace("-", "_")
+        if "snr" in lowered:
+            digits = "".join(ch if ch.isdigit() or ch in ".-" else " " for ch in lowered)
+            for piece in digits.split():
+                try:
+                    return float(piece)
+                except ValueError:
+                    continue
+        if lowered in {"clean", "snr_clean"}:
+            return 99.0
+    if "clean" in text and "snr" not in text:
+        return None
+    return None
+
+
+def snr_bucket(snr_db: float | None) -> str:
+    if snr_db is None or (isinstance(snr_db, float) and np.isnan(snr_db)):
+        return "unknown"
+    if snr_db >= 40:
+        return "clean"
+    edges = [(-100.0, 0.0, "<0 dB"), (0.0, 5.0, "0-5 dB"), (5.0, 10.0, "5-10 dB"), (10.0, 20.0, "10-20 dB")]
+    for low, high, name in edges:
+        if low <= snr_db < high:
+            return name
+    return ">=20 dB"
+
+
+def chunk_waveform(
+    wav: np.ndarray,
+    labels: np.ndarray | None = None,
+    max_seconds: float = 8.0,
+    sample_rate: int = SAMPLE_RATE,
+) -> list[tuple[np.ndarray, np.ndarray | None]]:
+    wav = as_float_mono(wav)
+    max_samples = max(HOP_LENGTH * 8, int(max_seconds * sample_rate))
+    if wav.size <= max_samples:
+        return [(wav, labels)]
+    chunks: list[tuple[np.ndarray, np.ndarray | None]] = []
+    hop = max_samples
+    for start in range(0, wav.size, hop):
+        piece = wav[start : start + hop]
+        if piece.size < HOP_LENGTH * 8:
+            break
+        piece_labels = None
+        if labels is not None:
+            frame_start = start // HOP_LENGTH
+            frame_end = frame_start + piece.size // HOP_LENGTH
+            piece_labels = labels[frame_start:frame_end]
+        chunks.append((piece, piece_labels))
+    return chunks or [(wav, labels)]
 
 
 def resample_linear(wav: np.ndarray, orig_sr: int, target_sr: int = SAMPLE_RATE) -> np.ndarray:
@@ -248,6 +400,74 @@ def synthesize_clip(
         "features": features[:n_frames],
         "labels": labels[:n_frames],
         "snr_db": np.array([snr_db], dtype=np.float32),
+        "language": "synthetic",
+    }
+
+
+def frequency_mask(
+    features: np.ndarray,
+    rng: np.random.Generator,
+    max_width: int = 6,
+    n_masks: int = 1,
+    mask_prob: float = 0.5,
+) -> np.ndarray:
+    """Light SpecAugment-style frequency masking on log-mel frames."""
+    masked = np.array(features, dtype=np.float32, copy=True)
+    if masked.ndim != 2 or masked.shape[1] == 0 or rng.random() >= mask_prob:
+        return masked
+    n_mels = masked.shape[1]
+    width_cap = max(1, min(int(max_width), n_mels))
+    fill = float(np.mean(masked)) if masked.size else 0.0
+    for _ in range(max(1, int(n_masks))):
+        width = int(rng.integers(1, width_cap + 1))
+        start = int(rng.integers(0, max(1, n_mels - width + 1)))
+        masked[:, start : start + width] = fill
+    return masked
+
+
+def make_pure_noise_clip(
+    rng: np.random.Generator,
+    duration_s: float = 1.6,
+    noise: np.ndarray | None = None,
+    rir: np.ndarray | None = None,
+    silence_prob: float = 0.15,
+    reverb_prob: float = 0.45,
+    language: str = "noise",
+) -> dict[str, np.ndarray | str | float]:
+    """Background-only clip with all-zero frame labels."""
+    n = max(HOP_LENGTH * 8, int(duration_s * SAMPLE_RATE))
+    if rng.random() < silence_prob:
+        wav = (0.0015 * rng.normal(0.0, 1.0, size=n)).astype(np.float32)
+        kind = "silence"
+    elif noise is not None and np.asarray(noise).size:
+        noise = as_float_mono(noise)
+        if noise.size < n:
+            noise = np.tile(noise, int(math.ceil(n / max(noise.size, 1))))
+        start = int(rng.integers(0, max(1, noise.size - n + 1)))
+        wav = noise[start : start + n].astype(np.float32)
+        kind = "noise"
+    else:
+        color = str(rng.choice(["pink", "brown", "babble", "white"]))
+        if color == "white":
+            wav = peak_normalize(rng.normal(0.0, 1.0, size=n).astype(np.float32), peak=0.3)
+        else:
+            wav = colored_noise(n, rng, color=color)
+        kind = color
+    if rir is not None and rng.random() < reverb_prob:
+        wav = apply_rir(wav, rir)
+    elif rng.random() < reverb_prob:
+        wav = apply_rir(wav, synthetic_rir(rng))
+    wav = random_gain(wav, rng, db_min=-12.0, db_max=3.0)
+    features = extract_logmel(wav)
+    labels = np.zeros(features.shape[0], dtype=np.float32)
+    return {
+        "waveform": wav.astype(np.float32),
+        "clean": np.zeros_like(wav, dtype=np.float32),
+        "features": features,
+        "labels": labels,
+        "snr_db": np.array([-99.0], dtype=np.float32),
+        "language": language,
+        "kind": kind,
     }
 
 
@@ -269,18 +489,20 @@ class SpeechAugmenter:
         rir_files: list[Path] | None = None,
         config: AugmentConfig | None = None,
         seed: int = 0,
+        cache_items: int = 32,
     ) -> None:
         self.noise_files = list(noise_files or [])
         self.rir_files = list(rir_files or [])
         self.config = config or AugmentConfig()
         self.rng = np.random.default_rng(seed)
-        self._noise_cache: dict[Path, np.ndarray] = {}
-        self._rir_cache: dict[Path, np.ndarray] = {}
+        self._noise_cache = LruArrayCache(cache_items)
+        self._rir_cache = LruArrayCache(max(8, cache_items // 2))
 
-    def _load_cached(self, path: Path, cache: dict[Path, np.ndarray]) -> np.ndarray:
-        if path not in cache:
-            cache[path] = load_audio(path)
-        return cache[path]
+    def _load_cached(self, path: Path, cache: LruArrayCache) -> np.ndarray:
+        cached = cache.get(path)
+        if cached is None:
+            cached = cache.put(path, load_audio(path))
+        return cached
 
     def _sample_noise(self, length: int) -> np.ndarray:
         if self.noise_files:
@@ -357,8 +579,8 @@ def parse_label_file(path: Path, n_frames: int) -> np.ndarray | None:
             end = float(parts[1])
         except ValueError:
             continue
-        label = parts[2].lower() if len(parts) > 2 else "speech"
-        if label in {"speech", "1", "true", "spk", "voice"}:
+        label = parts[2] if len(parts) > 2 else "speech"
+        if is_speech_label(label):
             stamps.append((start, end))
     if stamps:
         return labels_from_timestamps(stamps, n_frames)
@@ -452,12 +674,94 @@ def discover_local_speech(data_root: Path) -> list[Path]:
     return files
 
 
+@dataclass
+class SpeechSource:
+    kind: str
+    wav: np.ndarray | None = None
+    path: Path | None = None
+    labels: np.ndarray | None = None
+    language: str = "unknown"
+    snr_db: float | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def split_train_val_indices(
+    n_items: int,
+    val_fraction: float = 0.1,
+    seed: int = 0,
+) -> tuple[list[int], list[int]]:
+    if n_items <= 0:
+        return [], []
+    rng = np.random.default_rng(seed)
+    order = np.arange(n_items)
+    rng.shuffle(order)
+    if n_items == 1 or val_fraction <= 0:
+        return order.tolist(), []
+    n_val = int(round(n_items * float(val_fraction)))
+    n_val = min(max(n_val, 1), n_items - 1)
+    val_idx = sorted(int(i) for i in order[:n_val])
+    train_idx = sorted(int(i) for i in order[n_val:])
+    return train_idx, val_idx
+
+
+def collect_local_speech_sources(data_root: str | Path) -> list[SpeechSource]:
+    sources: list[SpeechSource] = []
+    root = Path(data_root)
+    for path in discover_local_speech(root):
+        if any(part.lower() in NON_SPEECH_DIR_NAMES for part in path.parts):
+            continue
+        sources.append(
+            SpeechSource(
+                kind="path",
+                path=path,
+                language=infer_language(path),
+                snr_db=infer_snr_db(path),
+            )
+        )
+    return sources
+
+
+def collect_hf_speech_sources(
+    names: list[str],
+    max_items: int = 128,
+) -> list[SpeechSource]:
+    sources: list[SpeechSource] = []
+    for name in names:
+        dataset_id = HF_DATASETS.get(name, name)
+        language = infer_language(name, fallback=name)
+        try:
+            for wav in iter_hf_speech(dataset_id, max_items=max_items):
+                for chunk, _labels in chunk_waveform(wav):
+                    sources.append(SpeechSource(kind="wav", wav=chunk, language=language))
+        except Exception as exc:
+            print(f"skipping Hugging Face dataset {dataset_id}: {exc}", flush=True)
+    return sources
+
+
+def collect_folder_sources(folder: str | Path) -> list[SpeechSource]:
+    root = Path(folder)
+    sources: list[SpeechSource] = []
+    if not root.exists():
+        return sources
+    for path in list_audio_files(root):
+        sources.append(
+            SpeechSource(
+                kind="path",
+                path=path,
+                language=infer_language(path),
+                snr_db=infer_snr_db(path),
+            )
+        )
+    return sources
+
+
 class VadDataset:
     """On-the-fly dataset of log-mel frames and speech labels."""
 
     def __init__(
         self,
         clips: list[dict[str, np.ndarray]] | None = None,
+        sources: list[SpeechSource] | None = None,
         synthetic: bool = False,
         n_synth: int = 64,
         duration_s: float = 1.6,
@@ -469,20 +773,38 @@ class VadDataset:
         label_mode: str = "energy",
         noise_dir: str | Path | None = None,
         rir_dir: str | Path | None = None,
+        pure_noise_ratio: float = 0.0,
+        spec_augment: bool = False,
+        max_ram_clips: int | None = None,
+        deterministic: bool = False,
+        max_clip_s: float = 8.0,
+        lazy: bool | None = None,
     ) -> None:
         self.rng = np.random.default_rng(seed)
+        self.seed = int(seed)
         self.label_mode = label_mode
+        self.augment = bool(augment)
+        self.duration_s = float(duration_s)
+        self.spec_augment = bool(spec_augment)
+        self.deterministic = bool(deterministic)
+        self.max_clip_s = float(max_clip_s)
+        self.max_ram_clips = None if max_ram_clips is None else max(1, int(max_ram_clips))
         self.items: list[dict[str, np.ndarray]] = []
+        self.sources: list[SpeechSource] = list(sources or [])
         noise_files = list_audio_files(noise_dir) if noise_dir else []
         rir_files = list_audio_files(rir_dir) if rir_dir else []
         if data_root:
             root = Path(data_root)
             noise_files = noise_files or list_audio_files(root / "noise") or list_audio_files(root / "musan")
             rir_files = rir_files or list_audio_files(root / "rir") or list_audio_files(root / "rirs")
+        self.noise_files = noise_files
+        self.rir_files = rir_files
+        cache_items = 32 if self.max_ram_clips is None else max(8, min(64, self.max_ram_clips))
         self.augmenter = SpeechAugmenter(
             noise_files=noise_files,
             rir_files=rir_files,
             seed=seed + 17,
+            cache_items=cache_items,
         )
         if clips:
             self.items.extend(clips)
@@ -494,14 +816,67 @@ class VadDataset:
                         duration_s=duration_s,
                     )
                 )
-        if data_root:
-            self._add_local_folder(Path(data_root), augment=augment)
-        if hf_datasets:
-            self._add_hf(hf_datasets, max_items=max_hf_items, augment=augment)
-        if not self.items:
+        if data_root and not sources:
+            self.sources.extend(collect_local_speech_sources(data_root))
+        if hf_datasets and not sources:
+            self.sources.extend(collect_hf_speech_sources(hf_datasets, max_items=max_hf_items))
+        use_lazy = bool(self.sources) if lazy is None else bool(lazy)
+        self.lazy = use_lazy and bool(self.sources)
+        if not self.lazy:
+            for source in self.sources:
+                self._materialize_source(source)
+        self._add_pure_noise(pure_noise_ratio)
+        self._cache = LruArrayCache(self.max_ram_clips or 1)
+        if not self.items and not self.sources:
             raise RuntimeError(
                 "no training clips found; pass synthetic=True, a local data_root, or Hugging Face datasets"
             )
+
+    def _rng_for(self, index: int) -> np.random.Generator:
+        if self.deterministic:
+            return np.random.default_rng(self.seed + 1009 * (index + 1))
+        return self.rng
+
+    def _add_pure_noise(self, pure_noise_ratio: float) -> None:
+        ratio = float(pure_noise_ratio)
+        if ratio <= 0:
+            return
+        n_speech = len(self.items) + (len(self.sources) if self.lazy else 0)
+        if n_speech <= 0:
+            return
+        n_noise = int(round(n_speech * ratio / max(1e-6, 1.0 - ratio)))
+        n_noise = max(1, n_noise)
+        for index in range(n_noise):
+            source = SpeechSource(kind="pure_noise", language="noise", extra={"noise_index": index})
+            if self.lazy:
+                self.sources.append(source)
+            else:
+                self.items.append(self._render_pure_noise(index, self._rng_for(index)))
+
+    def _sample_noise_array(self, rng: np.random.Generator, length: int) -> np.ndarray | None:
+        if not self.noise_files:
+            return None
+        path = self.noise_files[int(rng.integers(0, len(self.noise_files)))]
+        return self.augmenter._load_cached(path, self.augmenter._noise_cache)
+
+    def _sample_rir_array(self, rng: np.random.Generator) -> np.ndarray | None:
+        if not self.rir_files:
+            return synthetic_rir(rng)
+        path = self.rir_files[int(rng.integers(0, len(self.rir_files)))]
+        return self.augmenter._load_cached(path, self.augmenter._rir_cache)
+
+    def _render_pure_noise(self, index: int, rng: np.random.Generator) -> dict[str, np.ndarray]:
+        noise = self._sample_noise_array(rng, int(self.duration_s * SAMPLE_RATE))
+        rir = self._sample_rir_array(rng)
+        clip = make_pure_noise_clip(
+            rng,
+            duration_s=self.duration_s,
+            noise=noise,
+            rir=rir,
+        )
+        if self.spec_augment and self.augment:
+            clip["features"] = frequency_mask(clip["features"], rng)
+        return clip
 
     def _label_clean(self, clean: np.ndarray, provided: np.ndarray | None, n_frames: int) -> np.ndarray:
         if provided is not None:
@@ -517,57 +892,95 @@ class VadDataset:
                 return soft
         return frame_energy_labels(clean)[:n_frames]
 
+    def _load_source_wav(self, source: SpeechSource) -> tuple[np.ndarray, np.ndarray | None]:
+        if source.wav is not None:
+            wav = as_float_mono(source.wav)
+        elif source.path is not None:
+            wav = load_audio(source.path)
+        else:
+            raise RuntimeError("speech source is missing audio")
+        labels = source.labels
+        if labels is None and source.path is not None:
+            n_frames = wav.size // HOP_LENGTH
+            for suffix in (".json", ".csv", ".txt", ".npy"):
+                labels = parse_label_file(source.path.with_suffix(suffix), n_frames)
+                if labels is not None:
+                    break
+        chunks = chunk_waveform(wav, labels, max_seconds=self.max_clip_s)
+        wav, labels = chunks[0]
+        return wav, labels
+
+    def _render_source(self, source: SpeechSource, index: int) -> dict[str, np.ndarray]:
+        rng = self._rng_for(index)
+        if source.kind == "pure_noise":
+            return self._render_pure_noise(int(source.extra.get("noise_index", index)), rng)
+        clean, provided = self._load_source_wav(source)
+        clean = as_float_mono(clean)
+        if clean.size < HOP_LENGTH * 8:
+            clean = np.pad(clean, (0, HOP_LENGTH * 8 - clean.size))
+        labels_full = self._label_clean(clean, provided, clean.size // HOP_LENGTH)
+        if self.augment:
+            self.augmenter.rng = rng
+            mixed = self.augmenter(clean)
+        else:
+            mixed = clean
+        features = extract_logmel(mixed)
+        if self.spec_augment and self.augment:
+            features = frequency_mask(features, rng)
+        n_frames = min(features.shape[0], labels_full.shape[0])
+        item = {
+            "waveform": mixed.astype(np.float32),
+            "clean": clean.astype(np.float32),
+            "features": features[:n_frames],
+            "labels": labels_full[:n_frames],
+            "language": source.language,
+        }
+        if source.snr_db is not None:
+            item["snr_db"] = np.array([source.snr_db], dtype=np.float32)
+        return item
+
+    def _materialize_source(self, source: SpeechSource) -> None:
+        try:
+            self.items.append(self._render_source(source, len(self.items)))
+        except Exception:
+            return
+
     def _add_waveform(
         self,
         clean: np.ndarray,
         provided_labels: np.ndarray | None,
         augment: bool,
     ) -> None:
-        clean = as_float_mono(clean)
-        if clean.size < HOP_LENGTH * 8:
-            return
-        labels_full = self._label_clean(clean, provided_labels, clean.size // HOP_LENGTH)
-        mixed = self.augmenter(clean) if augment else clean
-        features = extract_logmel(mixed)
-        n_frames = min(features.shape[0], labels_full.shape[0])
-        self.items.append(
-            {
-                "waveform": mixed.astype(np.float32),
-                "clean": clean.astype(np.float32),
-                "features": features[:n_frames],
-                "labels": labels_full[:n_frames],
-            }
-        )
-
-    def _add_local_folder(self, data_root: Path, augment: bool) -> None:
-        for path in discover_local_speech(data_root):
-            try:
-                wav = load_audio(path)
-            except Exception:
-                continue
-            label_path = path.with_suffix(".json")
-            if not label_path.exists():
-                label_path = path.with_suffix(".csv")
-            if not label_path.exists():
-                label_path = path.with_suffix(".txt")
-            n_frames = wav.size // HOP_LENGTH
-            provided = parse_label_file(label_path, n_frames)
-            self._add_waveform(wav, provided, augment=augment)
-
-    def _add_hf(self, names: list[str], max_items: int, augment: bool) -> None:
-        for name in names:
-            dataset_id = HF_DATASETS.get(name, name)
-            try:
-                for wav in iter_hf_speech(dataset_id, max_items=max_items):
-                    self._add_waveform(wav, None, augment=augment)
-            except Exception as exc:
-                print(f"skipping Hugging Face dataset {dataset_id}: {exc}")
+        source = SpeechSource(kind="wav", wav=as_float_mono(clean), labels=provided_labels)
+        previous = self.augment
+        self.augment = augment
+        try:
+            self._materialize_source(source)
+        finally:
+            self.augment = previous
 
     def __len__(self) -> int:
+        if self.lazy:
+            return len(self.items) + len(self.sources)
         return len(self.items)
 
     def __getitem__(self, index: int) -> dict[str, np.ndarray]:
-        return self.items[index]
+        if not self.lazy or index < len(self.items):
+            item = self.items[index]
+            if self.spec_augment and self.augment and not self.deterministic:
+                cloned = dict(item)
+                cloned["features"] = frequency_mask(item["features"], self.rng)
+                return cloned
+            return item
+        source_index = index - len(self.items)
+        if self.max_ram_clips is not None:
+            cached = self._cache.get(index)
+            if cached is not None and self.deterministic:
+                return cached  # type: ignore[return-value]
+        item = self._render_source(self.sources[source_index], index)
+        if self.max_ram_clips is not None and self.deterministic:
+            self._cache.put(index, item)  # type: ignore[arg-type]
+        return item
 
 
 def collate_batch(batch: list[dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
@@ -590,59 +1003,109 @@ def make_synthetic_eval_set(
     seed: int = 123,
 ) -> list[dict[str, np.ndarray]]:
     rng = np.random.default_rng(seed)
-    return [synthesize_clip(rng, duration_s=duration_s) for _ in range(n_clips)]
+    clips = [synthesize_clip(rng, duration_s=duration_s) for _ in range(n_clips)]
+    for clip in clips:
+        clip["language"] = "synthetic"
+    return clips
 
 
-def load_ava_or_folder(path: str | Path) -> list[dict[str, np.ndarray]]:
+def parse_ava_speech_csv(path: str | Path) -> dict[str, list[tuple[float, float, str]]]:
+    """Parse AVA-Speech CSV rows: video_id, start_sec, end_sec, label."""
+    csv_path = Path(path)
+    by_file: dict[str, list[tuple[float, float, str]]] = {}
+    for line in csv_path.read_text(encoding="utf-8").splitlines():
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        parts = [part.strip().strip('"') for part in raw.split(",")]
+        if len(parts) < 3:
+            continue
+        header = parts[0].lower()
+        if header in {"video_id", "file", "filename", "wav", "utt", "utterance"}:
+            continue
+        if parts[0].lower().endswith(tuple(AUDIO_SUFFIXES)):
+            filename, start, end = parts[0], parts[1], parts[2]
+            label = parts[3] if len(parts) > 3 else "SPEECH"
+        else:
+            try:
+                float(parts[0])
+                filename = csv_path.with_suffix(".wav").name
+                start, end = parts[0], parts[1]
+                label = parts[2] if len(parts) > 2 else "SPEECH"
+            except ValueError:
+                if len(parts) < 4:
+                    continue
+                filename, start, end, label = parts[0], parts[1], parts[2], parts[3]
+        try:
+            by_file.setdefault(filename, []).append((float(start), float(end), label))
+        except ValueError:
+            continue
+    return by_file
+
+
+def find_labeled_wav(root: Path, filename: str) -> Path | None:
+    candidate = Path(filename)
+    search = [
+        candidate if candidate.is_absolute() else root / filename,
+        root / Path(filename).name,
+        root / f"{filename}.wav",
+        root / f"{Path(filename).stem}.wav",
+        root / f"{filename}.flac",
+    ]
+    for path in search:
+        if path.exists() and path.is_file():
+            return path
+    matches = list(root.rglob(Path(filename).name))
+    if matches:
+        return matches[0]
+    stem_matches = list(root.rglob(f"{Path(filename).stem}.*"))
+    for path in stem_matches:
+        if path.suffix.lower() in AUDIO_SUFFIXES:
+            return path
+    return None
+
+
+def labels_from_ava_stamps(stamps: list[tuple[float, float, str]], n_frames: int) -> np.ndarray:
+    speech_stamps = [(start, end) for start, end, label in stamps if is_speech_label(label)]
+    return labels_from_timestamps(speech_stamps, n_frames)
+
+
+def load_ava_or_folder(
+    path: str | Path,
+    audio_root: str | Path | None = None,
+) -> list[dict[str, Any]]:
     """Load AVA-Speech style CSV labels or a folder of wav + sidecar labels."""
     root = Path(path)
-    items: list[dict[str, np.ndarray]] = []
+    items: list[dict[str, Any]] = []
     csv_files = list(root.rglob("*.csv")) if root.is_dir() else []
     if root.is_file() and root.suffix.lower() == ".csv":
         csv_files = [root]
-        root = root.parent
+        root = Path(audio_root) if audio_root else root.parent
+    elif audio_root:
+        root = Path(audio_root)
     labeled_wavs: set[Path] = set()
+    search_root = root if root.is_dir() else root.parent
     for csv_path in csv_files:
-        rows = csv_path.read_text(encoding="utf-8").splitlines()
-        by_file: dict[str, list[tuple[float, float, str]]] = {}
-        for line in rows:
-            parts = [part.strip() for part in line.split(",")]
-            if len(parts) < 3:
-                continue
-            # Accept either file,start,end,label or start,end,label with a sibling wav.
-            if parts[0].lower().endswith(tuple(AUDIO_SUFFIXES)):
-                filename, start, end = parts[0], parts[1], parts[2]
-                label = parts[3] if len(parts) > 3 else "speech"
-            else:
-                try:
-                    float(parts[0])
-                except ValueError:
-                    continue
-                filename = csv_path.with_suffix(".wav").name
-                start, end = parts[0], parts[1]
-                label = parts[2]
-            try:
-                by_file.setdefault(filename, []).append((float(start), float(end), label))
-            except ValueError:
-                continue
+        by_file = parse_ava_speech_csv(csv_path)
         for filename, stamps in by_file.items():
-            wav_path = (csv_path.parent / filename) if not Path(filename).is_absolute() else Path(filename)
-            if not wav_path.exists():
-                wav_path = root / filename
-            if not wav_path.exists():
+            wav_path = find_labeled_wav(csv_path.parent, filename) or find_labeled_wav(search_root, filename)
+            if wav_path is None:
                 continue
             wav = load_audio(wav_path)
             features = extract_logmel(wav)
-            speech_stamps = [
-                (start, end)
-                for start, end, label in stamps
-                if label.lower() in {"speech", "clean_speech", "1", "voice"}
-                or "speech" in label.lower()
-            ]
-            labels = labels_from_timestamps(speech_stamps, features.shape[0])
-            items.append({"waveform": wav, "features": features, "labels": labels})
+            labels = labels_from_ava_stamps(stamps, features.shape[0])
+            items.append(
+                {
+                    "waveform": wav,
+                    "features": features,
+                    "labels": labels,
+                    "language": infer_language(wav_path),
+                    "snr_db": infer_snr_db(wav_path),
+                    "source": str(wav_path),
+                    "video_id": filename,
+                }
+            )
             labeled_wavs.add(wav_path.resolve())
-    search_root = root if root.is_dir() else root.parent
     for wav_path in list_audio_files(search_root):
         if wav_path.resolve() in labeled_wavs:
             continue
@@ -654,7 +1117,16 @@ def load_ava_or_folder(path: str | Path) -> list[dict[str, np.ndarray]]:
             if provided is not None:
                 break
         labels = provided if provided is not None else frame_energy_labels(wav)[: features.shape[0]]
-        items.append({"waveform": wav, "features": features, "labels": labels[: features.shape[0]]})
+        items.append(
+            {
+                "waveform": wav,
+                "features": features,
+                "labels": labels[: features.shape[0]],
+                "language": infer_language(wav_path),
+                "snr_db": infer_snr_db(wav_path),
+                "source": str(wav_path),
+            }
+        )
     return items
 
 
