@@ -60,6 +60,11 @@ Tests:
 pytest
 ```
 
+A trainable streaming neural voice activity detector lives in `neural_vad/`.
+It exports an 8-bit model under 100 KB and includes a Silero comparison
+benchmark. See `neural_vad/README.md` for the synthetic smoke run and the
+full training path.
+
 ## 5-day roadmap
 
 | Day | Date | Work |
