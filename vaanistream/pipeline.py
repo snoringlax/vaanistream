@@ -1,4 +1,4 @@
-"""Naive sequential and VaaniStream v1-v11 voice pipelines."""
+"""Naive sequential and VaaniStream v1-v12 voice pipelines."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ from vaanistream.prompts import PROMPTS
 from vaanistream.telemetry import TurnTelemetry
 from vaanistream.vad import LocalVad
 from vaanistream.neural_vad_runtime import (
+    V4_MODEL_PATH,
     NeuralStreamingVad,
     build_voice_activity_detector,
     signal_frame_decisions,
@@ -62,6 +63,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V9 = "vaanistream_v9"
     VAANISTREAM_V10 = "vaanistream_v10"
     VAANISTREAM_V11 = "vaanistream_v11"
+    VAANISTREAM_V12 = "vaanistream_v12"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -71,6 +73,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v12":
+            return cls.VAANISTREAM_V12
         if canonical == "vaanistream_v11":
             return cls.VAANISTREAM_V11
         if canonical == "vaanistream_v10":
@@ -153,9 +157,12 @@ def dropped_filler_hesitation(text: str) -> str | None:
 
 # v10 adds the 91.10 KB v3 neural voice activity detector on top of the v9 stack.
 # v11 keeps the v3 neural detector and overlaps streaming STT with the user speaking.
-NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11}
+NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12}
+# v12 uses the 91.10 KB v4 neural detector and closes the turn after 60 ms of silence.
+NEURAL_VAD_V4_MODES = {PipelineMode.VAANISTREAM_V12}
+V12_EARLY_PAUSE_MS = 60
 # v9 and v10 share the local turn detector v2, prosody chunker and backchannel-aware barge-in.
-LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11}
+LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12}
 PREFILL_MODES = {
     PipelineMode.VAANISTREAM_V6,
     PipelineMode.VAANISTREAM_V7,
@@ -163,6 +170,7 @@ PREFILL_MODES = {
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
+    PipelineMode.VAANISTREAM_V12,
 }
 STREAM_STT_MODES = {
     PipelineMode.VAANISTREAM_V7,
@@ -170,12 +178,14 @@ STREAM_STT_MODES = {
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
+    PipelineMode.VAANISTREAM_V12,
 }
 SMALL_FRAME_STT_MODES = {
     PipelineMode.VAANISTREAM_V8,
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
+    PipelineMode.VAANISTREAM_V12,
 }
 SHORT_PAUSE_VAD_MODES = {
     PipelineMode.VAANISTREAM_V5,
@@ -185,10 +195,11 @@ SHORT_PAUSE_VAD_MODES = {
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
+    PipelineMode.VAANISTREAM_V12,
 }
 WS_TTS_MODES = SHORT_PAUSE_VAD_MODES
 # v10 and v11 share the dropped-filler hold, cross-script prefix keep and gated-audio release.
-V10_STACK_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11}
+V10_STACK_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12}
 
 
 def script_family(text: str) -> str:
@@ -234,6 +245,32 @@ def cross_script_prefix(partial: str, final: str) -> bool:
     return script_family(partial) == "latin" and script_family(final) == "indic"
 
 
+_MARATHI_VERB_ENDINGS = ("ेल", "ईल", "तील", "णार", "ला", "ली", "ले", "ता", "ते", "तो", "नाही")
+
+
+def marathi_question_particle_final(text: str) -> bool:
+    """True when a sentence ends in the Marathi question particle 'का' after a Marathi verb."""
+    import unicodedata as _ud
+
+    raw = _ud.normalize("NFKC", text or "").strip()
+    words = [w.strip('".,?!।;:()') for w in raw.split()]
+    words = [w for w in words if w]
+    if len(words) < 3 or words[-1] != "का":
+        return False
+    if not any(w in {"माझा", "माझी", "माझं", "मला", "आहे", "नाही", "काय"} for w in words):
+        return False
+    prev = words[-2]
+    return prev.endswith(_MARATHI_VERB_ENDINGS)
+
+
+def terminal_partial_word_complete(text: str) -> bool:
+    from vaanistream.stt_realtime import TERMINAL_PARTIAL_WORDS
+
+    words = [w.strip('".,?!।;:()') for w in (text or "").strip().split()]
+    words = [w for w in words if w]
+    return len(words) >= 3 and words[-1] in TERMINAL_PARTIAL_WORDS
+
+
 def canned_reply(prompt_id: str | None, transcript: str) -> str:
     if prompt_id:
         for prompt in PROMPTS:
@@ -246,6 +283,8 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V12:
+        key = "vaanistream_v12"
     elif parsed == PipelineMode.VAANISTREAM_V11:
         key = "vaanistream_v11"
     elif parsed == PipelineMode.VAANISTREAM_V10:
@@ -316,6 +355,8 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V12:
+            return "vaanistream_v12"
         if self.mode == PipelineMode.VAANISTREAM_V11:
             return "vaanistream_v11"
         if self.mode == PipelineMode.VAANISTREAM_V10:
@@ -345,6 +386,17 @@ class VoicePipeline:
             await self.clients.aclose()
 
     def _make_vad(self) -> LocalVad:
+        if self.mode in NEURAL_VAD_V4_MODES:
+            from vaanistream.vad import VadConfig
+
+            vad = build_voice_activity_detector(
+                prefer_neural=True,
+                model_path=V4_MODEL_PATH,
+                config=VadConfig(early_pause_ms=V12_EARLY_PAUSE_MS),
+            )
+            if isinstance(vad, NeuralStreamingVad):
+                vad.backend = "neural_v4"
+            return vad
         if self.mode in NEURAL_VAD_MODES:
             return build_voice_activity_detector(prefer_neural=True)
         vad = LocalVad()
@@ -359,7 +411,13 @@ class VoicePipeline:
         self.mode = PipelineMode.parse(mode)
         wants_neural = self.mode in NEURAL_VAD_MODES
         has_neural = isinstance(self.vad, NeuralStreamingVad)
-        if wants_neural != has_neural:
+        # Version 10 and version 11 already default to neural detector version 4
+        # after pull request #7. Version 12 also uses version 4, but with a
+        # 60 ms silence endpoint, so rebuild whenever that endpoint changes.
+        wants_v12_endpoint = self.mode == PipelineMode.VAANISTREAM_V12
+        current_pause = getattr(getattr(self.vad, "config", None), "early_pause_ms", None)
+        has_v12_endpoint = current_pause == V12_EARLY_PAUSE_MS
+        if wants_neural != has_neural or (wants_neural and wants_v12_endpoint != has_v12_endpoint):
             self.vad = self._make_vad()
         if self.dry_run and self.mode != PipelineMode.NAIVE:
             self.prism.mock_latency_ms = mock_stage_timings(self._canonical_mode(), 0)["prism_ms"]
@@ -621,7 +679,32 @@ class VoicePipeline:
                         await emit({"type": "stt_partial", "text": text, "transport": "websocket"})
 
                     frame_ms = STT_FRAME_MS if self.mode in SMALL_FRAME_STT_MODES else 100
-                    if self.mode == PipelineMode.VAANISTREAM_V11:
+                    if self.mode == PipelineMode.VAANISTREAM_V12:
+                        # v12: realtime Saaras socket, speech_end at the v4 neural
+                        # endpoint (60 ms of silence), interim transcript when safe.
+                        endpoint_at_ms = None
+                        for event in events:
+                            if event.type.value == "EARLY_PAUSE":
+                                endpoint_at_ms = float(event.time_ms)
+                        stt = await self.clients.transcribe_realtime(
+                            pcm,
+                            language_code=stt_lang,
+                            endpoint_ms=endpoint_at_ms,
+                            decide=self._local_turn_decision,
+                            chunk_ms=frame_ms,
+                        )
+                        telemetry.stt_connect_ms = stt.get("connect_ms")
+                        telemetry.stt_segments = stt.get("segments")
+                        telemetry.stt_transcript_before_endpoint = stt.get("transcript_before_endpoint")
+                        telemetry.stt_choice = stt.get("stt_choice")
+                        telemetry.stt_final_transcript = stt.get("final_transcript")
+                        telemetry.stt_endpoint_ms = stt.get("endpoint_ms")
+                        telemetry.stt_final_after_endpoint_ms = stt.get("final_after_endpoint_ms")
+                        if stt.get("realtime_fallback"):
+                            telemetry.errors.append(
+                                "realtime STT fell back: " + str(stt.get("realtime_fallback"))
+                            )
+                    elif self.mode == PipelineMode.VAANISTREAM_V11:
                         # v11: audio goes to Saaras in real time while the user speaks,
                         # and the flush goes out as soon as the captured turn ends.
                         stt = await self.clients.transcribe_overlapped(
@@ -916,6 +999,57 @@ class VoicePipeline:
                     source="turn-detector-v2:floor-holding:" + dropped,
                     latency_ms=latency_ms,
                 )
+        if (
+            self.mode == PipelineMode.VAANISTREAM_V12
+            and not decision.end_of_turn
+            and reason == "floor-holding:continuation"
+            and marathi_question_particle_final(transcript or "")
+        ):
+            # Code-mixed Marathi questions such as "... late fee लागेल का?" end in
+            # the Marathi question particle "का" after a Marathi verb, but Hindi
+            # words earlier in the sentence made the detector read "का" as the
+            # Hindi continuation/possessive and fall back to the cloud check.
+            latency_ms = (time.perf_counter() - started) * 1000.0
+            self.last_local_turn = {
+                "end_of_turn": True,
+                "probability": 0.93,
+                "reason": "marathi-question-particle",
+                "pause_ms": pause_ms,
+                "latency_ms": round(latency_ms, 3),
+            }
+            return PrismDecision(
+                end_of_turn=0.93,
+                language=self._turn_language or "hi-IN",
+                interrupt=0.0,
+                complete=True,
+                source="turn-detector-v2:marathi-question-particle",
+                latency_ms=latency_ms,
+            )
+        if (
+            self.mode == PipelineMode.VAANISTREAM_V12
+            and not decision.end_of_turn
+            and reason != "safety-timeout"
+            and terminal_partial_word_complete(transcript or "")
+        ):
+            # Interim realtime transcripts carry no sentence punctuation, so a
+            # finished request ending in "लिए", "please" or "ਮਿਲੇਗਾ" can be left
+            # undecided locally. These whole final words end the turn.
+            latency_ms = (time.perf_counter() - started) * 1000.0
+            self.last_local_turn = {
+                "end_of_turn": True,
+                "probability": 0.9,
+                "reason": "terminal-request-word",
+                "pause_ms": pause_ms,
+                "latency_ms": round(latency_ms, 3),
+            }
+            return PrismDecision(
+                end_of_turn=0.9,
+                language=self._turn_language or "hi-IN",
+                interrupt=0.0,
+                complete=True,
+                source="turn-detector-v2:terminal-request-word",
+                latency_ms=latency_ms,
+            )
         clear_hold = reason.startswith("floor-holding:") and reason.split(":", 1)[1] in {
             "hesitation",
             "hesitation-phrase",

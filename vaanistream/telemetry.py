@@ -59,6 +59,10 @@ class TurnTelemetry:
     stt_connect_ms: float | None = None
     stt_segments: int | None = None
     stt_transcript_before_endpoint: bool | None = None
+    stt_choice: str | None = None
+    stt_final_transcript: str | None = None
+    stt_endpoint_ms: float | None = None
+    stt_final_after_endpoint_ms: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

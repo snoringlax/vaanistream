@@ -24,6 +24,7 @@ from vaanistream.config import (
     TTS_STREAM_URL,
     TTS_URL,
 )
+from vaanistream.stt_realtime import RealtimeEndpointStt
 from vaanistream.stt_ws import OverlappedStreamingStt, StreamingSttSocket, SttWebSocketError
 from vaanistream.tts_ws import PersistentTtsSocket, TtsWebSocketError
 
@@ -120,6 +121,7 @@ class SarvamClients:
         self.tts_socket = PersistentTtsSocket(api_key)
         self.stt_socket = StreamingSttSocket(api_key)
         self.stt_overlapped = OverlappedStreamingStt(api_key)
+        self.stt_realtime = RealtimeEndpointStt(api_key)
         self.last_tts_transport = "http"
         self.last_stt_transport = "http"
 
@@ -425,3 +427,29 @@ class SarvamClients:
                 chunk = dict(chunk)
                 chunk["transport"] = self.last_tts_transport
                 yield chunk
+
+    async def transcribe_realtime(
+        self,
+        pcm: Any,
+        language_code: str = "hi-IN",
+        endpoint_ms: float | None = None,
+        decide: Any = None,
+        chunk_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """v12: realtime Saaras socket with speech_end at the neural endpoint."""
+        try:
+            kwargs: dict[str, Any] = {
+                "language_code": language_code,
+                "endpoint_ms": endpoint_ms,
+                "decide": decide,
+            }
+            if chunk_ms is not None:
+                kwargs["chunk_ms"] = chunk_ms
+            result = await self.stt_realtime.transcribe(pcm, **kwargs)
+            self.last_stt_transport = "websocket-realtime"
+            return result
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Realtime STT failed (%s); falling back to overlapped streaming STT", exc)
+            result = await self.transcribe_overlapped(pcm, language_code=language_code, chunk_ms=chunk_ms)
+            result["realtime_fallback"] = str(exc)
+            return result
