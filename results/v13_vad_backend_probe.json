@@ -1,0 +1,17 @@
+{
+  "pipeline_instances_by_mode_backend_class": {
+    "naive|signal_processing|LocalVad": 1,
+    "vaanistream_v7|signal_processing|LocalVad": 1,
+    "vaanistream_v8|signal_processing|LocalVad": 2,
+    "vaanistream_v9|signal_processing|LocalVad": 1,
+    "vaanistream_v10|neural_v3|NeuralStreamingVad": 1,
+    "vaanistream_v11|neural_v3|NeuralStreamingVad": 1,
+    "vaanistream_v12|neural_v4|NeuralStreamingVad": 1,
+    "vaanistream_v13|neural_v4|NeuralStreamingVad": 1
+  },
+  "detector_call_counts": {
+    "neural_infer_calls:vad_v3_int8.onnx": 8690,
+    "neural_infer_calls:vad_v4_int8.onnx": 8690
+  },
+  "benchmark_exit_code": 0
+}

@@ -122,6 +122,8 @@ class RealtimeEndpointStt:
         decide: Callable[[str], Any] | None = None,
         chunk_ms: int = STT_FRAME_MS,
         timeout_s: float = 4.0,
+        signal_lead_ms: float = 0.0,
+        commit_guard_ms: float = 0.0,
     ) -> dict[str, Any]:
         import websockets
 
@@ -155,6 +157,18 @@ class RealtimeEndpointStt:
         if endpoint_ms is None or endpoint_ms <= 0 or endpoint_ms > duration_ms:
             endpoint_ms = duration_ms
         endpoint_at = capture_started + endpoint_ms / 1000.0
+        # v13: tell Saaras the speech ended ``signal_lead_ms`` before the endpoint
+        # (at the acoustic end of speech when the lead equals the silence wait),
+        # so the decoder starts finalizing earlier. The turn is still only
+        # committed at or after the endpoint, so the silence boundary is unchanged.
+        signal_lead_ms = max(0.0, min(float(signal_lead_ms or 0.0), float(endpoint_ms)))
+        signal_ms = endpoint_ms - signal_lead_ms
+        signal_at = capture_started + signal_ms / 1000.0
+        # v13: a completion may be committed this many ms before the endpoint when
+        # the interim transcript is already complete (never a hold).
+        commit_guard_ms = max(0.0, min(float(commit_guard_ms or 0.0), float(endpoint_ms)))
+        commit_at = endpoint_at - commit_guard_ms / 1000.0
+        presignal: list[tuple[float, str, str | None]] = []
 
         partials: list[tuple[float, str]] = []
         finals: list[tuple[float, str]] = []
@@ -164,11 +178,20 @@ class RealtimeEndpointStt:
 
         def consider_partial(at: float, text: str) -> None:
             nonlocal hold_partial
-            if at < endpoint_at - 0.005:
+            if at < signal_at - 0.005:
                 return
             if decide is None or chosen:
                 return
             kind = classify_partial(text, decide(text))
+            if signal_lead_ms > 0 and at < endpoint_at - 0.005:
+                # Before the endpoint only a clear hesitation hold counts: a
+                # completion cue here can still be a clause the speaker continues.
+                presignal.append((at, text, kind))
+                if kind == "hold":
+                    hold_partial = (at, text)
+                    chosen.update(at=at, text=text, source="partial-hold")
+                    decided.set()
+                return
             if kind == "hold":
                 hold_partial = (at, text)
                 chosen.update(at=at, text=text, source="partial-hold")
@@ -197,6 +220,14 @@ class RealtimeEndpointStt:
                         consider_partial(now, text)
                     elif event == "transcript.final" and text:
                         finals.append((now, text))
+                        if signal_lead_ms > 0 and now < endpoint_at - 0.005 and not chosen:
+                            kind = None if decide is None else classify_partial(text, decide(text))
+                            presignal.append((now, text, kind))
+                            if kind == "hold":
+                                hold_partial = (now, text)
+                                chosen.update(at=now, text=text, source="partial-hold")
+                                decided.set()
+                            continue
                         if not chosen:
                             chosen.update(at=now, text=text, source="final")
                             decided.set()
@@ -219,15 +250,48 @@ class RealtimeEndpointStt:
                 if not piece.size:
                     continue
                 start_ms = start * 1000.0 / SAMPLE_RATE
-                if signal_sent_at is None and start_ms >= endpoint_ms - 1e-6 and endpoint_ms < duration_ms:
+                if signal_sent_at is None and start_ms >= signal_ms - 1e-6 and signal_ms < duration_ms:
                     # The endpoint falls on this frame boundary: tell Saaras the
                     # speech ended before sending the trailing audio.
-                    due = capture_started + endpoint_ms / 1000.0
+                    due = signal_at
                     delay = due - time.perf_counter()
                     if delay > 0:
                         await asyncio.sleep(delay)
                     signal_sent_at = time.perf_counter()
                     await ws.send(json.dumps({"event": "speech_end"}))
+                elif (
+                    signal_lead_ms > 0
+                    and signal_sent_at is None
+                    and signal_ms < duration_ms
+                    and (start + piece.size) * 1000.0 / SAMPLE_RATE > signal_ms + 1e-6
+                ):
+                    # The acoustic end falls inside this frame: send the audio up to
+                    # that instant, then speech_end, then the rest of the frame.
+                    cut = int(round(signal_ms * SAMPLE_RATE / 1000.0)) - start
+                    cut = max(0, min(cut, piece.size))
+                    if cut > 0:
+                        due = capture_started + (start + cut) / SAMPLE_RATE
+                        delay = due - time.perf_counter()
+                        if delay > 0:
+                            await asyncio.sleep(delay)
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "event": "audio_input",
+                                    "audio": base64.b64encode(piece[:cut].tobytes()).decode("ascii"),
+                                }
+                            )
+                        )
+                    delay = signal_at - time.perf_counter()
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    signal_sent_at = time.perf_counter()
+                    await ws.send(json.dumps({"event": "speech_end"}))
+                    piece = piece[cut:]
+                    start = start + cut
+                    if not piece.size:
+                        frames_sent += 1
+                        continue
                 due = capture_started + (start + piece.size) / SAMPLE_RATE
                 delay = due - time.perf_counter()
                 if delay > 0:
@@ -257,6 +321,21 @@ class RealtimeEndpointStt:
                     waiter.cancel()
                 if reader.done() and reader.exception() is not None:
                     raise reader.exception()  # type: ignore[misc]
+            if signal_lead_ms > 0 and chosen.get("source") != "partial-hold":
+                # A completion that arrived between the early speech_end and the
+                # endpoint is usable once the silence boundary has passed, and it
+                # is earlier than anything decided after the endpoint.
+                for at, text, kind in presignal:
+                    if kind == "complete":
+                        ready = max(at, commit_at)
+                        if not chosen or ready < float(chosen["at"]):
+                            chosen.update(at=ready, text=text, source="partial-complete-early")
+                        break
+                if not chosen:
+                    for at, text in finals:
+                        if at < endpoint_at - 0.005:
+                            chosen.update(at=endpoint_at, text=text, source="final")
+                            break
             if not chosen:
                 if partials:
                     at, text = partials[-1]
@@ -274,8 +353,16 @@ class RealtimeEndpointStt:
                         chosen.update(at=at, text=text, source="partial-hold")
                         break
 
+            if (
+                commit_guard_ms > 0
+                and chosen.get("source") in {"partial-complete", "partial-complete-early"}
+                and float(chosen["at"]) > commit_at
+            ):
+                chosen["at"] = max(commit_at, float(chosen["at"]))
             ready_at = float(chosen["at"])
-            stt_ms = max(0.0, (ready_at - endpoint_at) * 1000.0)
+            stt_ms = (ready_at - endpoint_at) * 1000.0
+            if commit_guard_ms <= 0 or chosen.get("source") not in {"partial-complete", "partial-complete-early"}:
+                stt_ms = max(0.0, stt_ms)
             final_text = finals[0][1] if finals else None
             return {
                 "transcript": str(chosen["text"]),
@@ -295,6 +382,17 @@ class RealtimeEndpointStt:
                 "signal_after_endpoint_ms": (signal_sent_at - endpoint_at) * 1000.0,
                 "final_after_endpoint_ms": None if not finals else (finals[0][0] - endpoint_at) * 1000.0,
                 "clip_end_after_endpoint_ms": duration_ms - endpoint_ms,
+                "signal_lead_ms": signal_lead_ms,
+                "signal_ms": signal_ms,
+                "commit_guard_ms": commit_guard_ms,
+                "presignal_events": [
+                    {"after_acoustic_ms": round((at - signal_at) * 1000.0, 1), "kind": kind, "text": text}
+                    for at, text, kind in presignal
+                ],
+                "partial_timeline": [
+                    {"after_endpoint_ms": round((at - endpoint_at) * 1000.0, 1), "text": text}
+                    for at, text in partials
+                ],
             }
         finally:
             reader.cancel()
