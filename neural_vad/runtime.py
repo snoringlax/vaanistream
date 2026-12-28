@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,7 +61,31 @@ class NeuralVadRuntime:
             providers=providers or ["CPUExecutionProvider"],
         )
         self.features = CausalLogMel()
+        self.architecture = self._load_architecture()
         self.reset()
+
+    def _load_architecture(self) -> dict:
+        sidecar = self.model_path.with_suffix(self.model_path.suffix + ".json")
+        if sidecar.exists():
+            try:
+                payload = json.loads(sidecar.read_text(encoding="utf-8"))
+                config = payload.get("config") if isinstance(payload, dict) else None
+                if isinstance(config, dict):
+                    return config
+                if isinstance(payload, dict):
+                    return payload
+            except Exception:
+                pass
+        shapes = {item.name: item.shape for item in self.session.get_inputs()}
+        cache1 = shapes.get("cache1") or []
+        hidden = shapes.get("h_in") or []
+        conv_channels = int(cache1[1]) if len(cache1) > 1 and isinstance(cache1[1], int) and cache1[1] > 0 else 80
+        gru_hidden = int(hidden[-1]) if hidden and isinstance(hidden[-1], int) and hidden[-1] > 0 else GRU_HIDDEN
+        return {
+            "n_mels": N_MELS,
+            "conv_channels": conv_channels,
+            "gru_hidden": gru_hidden,
+        }
 
     @property
     def frame_samples(self) -> int:
@@ -89,10 +114,13 @@ class NeuralVadRuntime:
                 resolved = list(fallback)
             return np.zeros(tuple(resolved), dtype=np.float32)
 
-        self._cache0 = zeros("cache0", (1, N_MELS, 4))
-        self._cache1 = zeros("cache1", (1, 80, 8))
-        self._cache2 = zeros("cache2", (1, 80, 8))
-        self._hidden = zeros("h_in", (1, 1, GRU_HIDDEN))
+        conv_channels = int(self.architecture.get("conv_channels") or 80)
+        gru_hidden = int(self.architecture.get("gru_hidden") or GRU_HIDDEN)
+        n_mels = int(self.architecture.get("n_mels") or N_MELS)
+        self._cache0 = zeros("cache0", (1, n_mels, 4))
+        self._cache1 = zeros("cache1", (1, conv_channels, 8))
+        self._cache2 = zeros("cache2", (1, conv_channels, 8))
+        self._hidden = zeros("h_in", (1, 1, gru_hidden))
 
     def infer_prob(self, frame: np.ndarray | bytes) -> float:
         logmel = self.features.process_frame(frame)

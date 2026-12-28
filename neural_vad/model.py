@@ -19,17 +19,95 @@ from torch.nn import functional as F
 
 from neural_vad.config import (
     CONV_CHANNELS,
+    DEFAULT_PRESET,
     DILATIONS,
     GRU_HIDDEN,
     KERNEL_SIZES,
     N_MELS,
     PARAM_MAX,
     PARAM_MIN,
+    PRESETS,
 )
 
 
 def count_parameters(module: nn.Module) -> int:
     return int(sum(param.numel() for param in module.parameters() if param.requires_grad))
+
+
+def resolve_preset(name: str | None = None) -> dict:
+    key = (name or DEFAULT_PRESET).strip().lower()
+    if key not in PRESETS:
+        known = ", ".join(sorted(PRESETS))
+        raise ValueError(f"unknown preset {name!r}; expected one of: {known}")
+    preset = dict(PRESETS[key])
+    preset["kernel_sizes"] = tuple(int(v) for v in preset["kernel_sizes"])
+    preset["dilations"] = tuple(int(v) for v in preset["dilations"])
+    return preset
+
+
+def infer_preset_name(conv_channels: int, gru_hidden: int) -> str:
+    for name, preset in PRESETS.items():
+        if int(preset["conv_channels"]) == int(conv_channels) and int(preset["gru_hidden"]) == int(gru_hidden):
+            return name
+    return DEFAULT_PRESET
+
+
+def architecture_config(
+    *,
+    preset: str | None = None,
+    n_mels: int | None = None,
+    conv_channels: int | None = None,
+    gru_hidden: int | None = None,
+    kernel_sizes: Sequence[int] | None = None,
+    dilations: Sequence[int] | None = None,
+) -> dict:
+    base = resolve_preset(preset)
+    config = {
+        "preset": base["name"],
+        "n_mels": int(n_mels if n_mels is not None else base["n_mels"]),
+        "conv_channels": int(conv_channels if conv_channels is not None else base["conv_channels"]),
+        "gru_hidden": int(gru_hidden if gru_hidden is not None else base["gru_hidden"]),
+        "kernel_sizes": [int(v) for v in (kernel_sizes if kernel_sizes is not None else base["kernel_sizes"])],
+        "dilations": [int(v) for v in (dilations if dilations is not None else base["dilations"])],
+        "param_min": int(base["param_min"]),
+        "param_max": int(base["param_max"]),
+    }
+    if preset is None and (conv_channels is not None or gru_hidden is not None):
+        config["preset"] = infer_preset_name(config["conv_channels"], config["gru_hidden"])
+        inferred = resolve_preset(config["preset"])
+        config["param_min"] = int(inferred["param_min"])
+        config["param_max"] = int(inferred["param_max"])
+    return config
+
+
+def config_from_checkpoint(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        return architecture_config(preset=DEFAULT_PRESET)
+    stored = payload.get("config") or payload.get("model_config") or {}
+    if not isinstance(stored, dict):
+        stored = {}
+    preset = stored.get("preset") or payload.get("preset")
+    gru_hidden = stored.get("gru_hidden", payload.get("gru_hidden"))
+    conv_channels = stored.get("conv_channels", payload.get("conv_channels"))
+    if not preset and gru_hidden is not None:
+        preset = infer_preset_name(
+            int(conv_channels) if conv_channels is not None else -1,
+            int(gru_hidden),
+        )
+        if conv_channels is None:
+            for name, candidate in PRESETS.items():
+                if int(candidate["gru_hidden"]) == int(gru_hidden):
+                    preset = name
+                    break
+    preset = preset or DEFAULT_PRESET
+    return architecture_config(
+        preset=str(preset),
+        n_mels=stored.get("n_mels", payload.get("n_mels")),
+        conv_channels=stored.get("conv_channels", payload.get("conv_channels")),
+        gru_hidden=stored.get("gru_hidden", payload.get("gru_hidden")),
+        kernel_sizes=stored.get("kernel_sizes"),
+        dilations=stored.get("dilations"),
+    )
 
 
 class CausalDWSepBlock(nn.Module):
@@ -100,6 +178,7 @@ class NeuralVad(nn.Module):
         gru_hidden: int = GRU_HIDDEN,
         kernel_sizes: Sequence[int] = KERNEL_SIZES,
         dilations: Sequence[int] = DILATIONS,
+        preset: str = DEFAULT_PRESET,
     ) -> None:
         super().__init__()
         if len(kernel_sizes) != 3 or len(dilations) != 3:
@@ -107,6 +186,9 @@ class NeuralVad(nn.Module):
         self.n_mels = int(n_mels)
         self.conv_channels = int(conv_channels)
         self.gru_hidden = int(gru_hidden)
+        self.kernel_sizes = tuple(int(v) for v in kernel_sizes)
+        self.dilations = tuple(int(v) for v in dilations)
+        self.preset = str(preset or infer_preset_name(self.conv_channels, self.gru_hidden))
         channels = [self.n_mels, self.conv_channels, self.conv_channels, self.gru_hidden]
         blocks = []
         for index in range(3):
@@ -114,8 +196,8 @@ class NeuralVad(nn.Module):
                 CausalDWSepBlock(
                     channels[index],
                     channels[index + 1],
-                    kernel_size=int(kernel_sizes[index]),
-                    dilation=int(dilations[index]),
+                    kernel_size=int(self.kernel_sizes[index]),
+                    dilation=int(self.dilations[index]),
                 )
             )
         self.blocks = nn.ModuleList(blocks)
@@ -198,6 +280,36 @@ class NeuralVad(nn.Module):
             probs.append(prob)
         return torch.stack(probs, dim=1)
 
+    def architecture_config(self) -> dict:
+        return architecture_config(
+            preset=self.preset,
+            n_mels=self.n_mels,
+            conv_channels=self.conv_channels,
+            gru_hidden=self.gru_hidden,
+            kernel_sizes=self.kernel_sizes,
+            dilations=self.dilations,
+        )
+
+    @classmethod
+    def from_config(cls, config: dict | None = None) -> "NeuralVad":
+        payload = config or {}
+        resolved = architecture_config(
+            preset=payload.get("preset"),
+            n_mels=payload.get("n_mels"),
+            conv_channels=payload.get("conv_channels"),
+            gru_hidden=payload.get("gru_hidden"),
+            kernel_sizes=payload.get("kernel_sizes"),
+            dilations=payload.get("dilations"),
+        )
+        return cls(
+            n_mels=int(resolved["n_mels"]),
+            conv_channels=int(resolved["conv_channels"]),
+            gru_hidden=int(resolved["gru_hidden"]),
+            kernel_sizes=tuple(resolved["kernel_sizes"]),
+            dilations=tuple(resolved["dilations"]),
+            preset=str(resolved["preset"]),
+        )
+
 
 class ManualGRUCell(nn.Module):
     """GRU cell unrolled into Linear ops so INT8 export can quantize the weights.
@@ -276,21 +388,35 @@ class StreamingOnnxModule(nn.Module):
         )
 
 
-def build_model() -> NeuralVad:
-    model = NeuralVad()
+def build_model(preset: str = DEFAULT_PRESET) -> NeuralVad:
+    model = NeuralVad.from_config(architecture_config(preset=preset))
     n_params = count_parameters(model)
-    if not (PARAM_MIN <= n_params <= PARAM_MAX):
+    bounds = resolve_preset(preset)
+    param_min = int(bounds["param_min"])
+    param_max = int(bounds["param_max"])
+    if not (param_min <= n_params <= param_max):
         raise RuntimeError(
-            f"parameter count {n_params} is outside the {PARAM_MIN}-{PARAM_MAX} budget"
+            f"parameter count {n_params} is outside the {param_min}-{param_max} budget for preset {preset}"
         )
     return model
 
 
-def assert_parameter_budget(model: nn.Module | None = None) -> int:
-    model = model or NeuralVad()
+def assert_parameter_budget(model: nn.Module | None = None, preset: str | None = None) -> int:
+    if model is None:
+        model = build_model(preset or DEFAULT_PRESET)
+        return count_parameters(model)
     n_params = count_parameters(model)
-    if not (PARAM_MIN <= n_params <= PARAM_MAX):
+    preset_name = preset or getattr(model, "preset", None) or infer_preset_name(
+        int(getattr(model, "conv_channels", CONV_CHANNELS)),
+        int(getattr(model, "gru_hidden", GRU_HIDDEN)),
+    )
+    bounds = resolve_preset(preset_name)
+    param_min = int(bounds["param_min"])
+    param_max = int(bounds["param_max"])
+    if preset_name == DEFAULT_PRESET and preset is None and not hasattr(model, "preset"):
+        param_min, param_max = PARAM_MIN, PARAM_MAX
+    if not (param_min <= n_params <= param_max):
         raise AssertionError(
-            f"parameter count {n_params} is outside the {PARAM_MIN}-{PARAM_MAX} budget"
+            f"parameter count {n_params} is outside the {param_min}-{param_max} budget for preset {preset_name}"
         )
     return n_params

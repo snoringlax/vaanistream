@@ -14,8 +14,16 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
-from neural_vad.config import MAX_ONNX_BYTES
-from neural_vad.data import VadDataset, collate_batch
+from neural_vad.config import DEFAULT_PRESET, MAX_ONNX_BYTES
+from neural_vad.data import (
+    VadDataset,
+    collect_folder_sources,
+    collect_hf_speech_sources,
+    collect_local_speech_sources,
+    collate_batch,
+    split_train_val_indices,
+)
+from neural_vad.metrics import roc_auc
 from neural_vad.model import NeuralVad, assert_parameter_budget, build_model, count_parameters
 
 
@@ -120,27 +128,42 @@ def iterate_loader(dataset: VadDataset, batch_size: int, shuffle: bool) -> DataL
     )
 
 
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
 @torch.no_grad()
 def evaluate(model: NeuralVad, loader: DataLoader, device: torch.device) -> dict[str, float]:
     model.eval()
     total_loss = 0.0
     total_frames = 0.0
     correct = 0.0
+    score_chunks: list[np.ndarray] = []
+    label_chunks: list[np.ndarray] = []
     for batch in loader:
         features = torch.from_numpy(batch["features"]).to(device)
         labels = torch.from_numpy(batch["labels"]).to(device)
         mask = torch.from_numpy(batch["mask"]).to(device)
         logits, _ = model(features)
-        loss = masked_bce(logits, labels, mask)
+        hard_labels = (labels >= 0.5).float()
+        loss = masked_bce(logits, hard_labels, mask)
         frames = float(mask.sum().item())
         total_loss += float(loss.item()) * frames
         total_frames += frames
-        pred = (torch.sigmoid(logits) >= 0.5).float()
-        correct += float(((pred == labels) * mask).sum().item())
+        probs = torch.sigmoid(logits)
+        pred = (probs >= 0.5).float()
+        correct += float(((pred == hard_labels) * mask).sum().item())
+        active = mask.reshape(-1) > 0.5
+        score_chunks.append(probs.reshape(-1)[active].detach().cpu().numpy())
+        label_chunks.append(hard_labels.reshape(-1)[active].detach().cpu().numpy())
     model.train()
+    scores = np.concatenate(score_chunks) if score_chunks else np.zeros(0, dtype=np.float32)
+    truths = np.concatenate(label_chunks) if label_chunks else np.zeros(0, dtype=np.float32)
     return {
         "loss": total_loss / max(total_frames, 1.0),
         "accuracy": correct / max(total_frames, 1.0),
+        "roc_auc": float(roc_auc(truths, scores)),
+        "frames": total_frames,
     }
 
 
@@ -160,10 +183,94 @@ def save_checkpoint(
             "metrics": metrics,
             "param_count": count_parameters(model),
             "n_mels": model.n_mels,
+            "conv_channels": model.conv_channels,
             "gru_hidden": model.gru_hidden,
+            "preset": model.preset,
+            "config": model.architecture_config(),
         },
         path,
     )
+
+
+def _real_sources(args: argparse.Namespace) -> list:
+    sources = []
+    if args.data_root:
+        sources.extend(collect_local_speech_sources(args.data_root))
+    hf_names = [item.strip() for item in args.hf_datasets.split(",") if item.strip()]
+    if hf_names:
+        sources.extend(collect_hf_speech_sources(hf_names, max_items=args.max_hf_items))
+    return sources
+
+
+def build_train_val_sets(args: argparse.Namespace) -> tuple[VadDataset, VadDataset, str]:
+    common = dict(
+        duration_s=args.duration_s,
+        seed=args.seed,
+        label_mode=args.label_mode,
+        noise_dir=args.noise_dir,
+        rir_dir=args.rir_dir,
+        max_ram_clips=args.max_ram_clips or None,
+        max_clip_s=args.max_clip_s,
+    )
+    if args.synthetic:
+        train_set = VadDataset(
+            synthetic=True,
+            n_synth=args.n_synth,
+            augment=not args.no_augment,
+            pure_noise_ratio=args.pure_noise_ratio,
+            spec_augment=not args.no_augment,
+            **common,
+        )
+        val_set = VadDataset(
+            synthetic=True,
+            n_synth=max(8, args.n_synth // 4),
+            duration_s=args.duration_s,
+            seed=args.seed + 99,
+            augment=False,
+            label_mode="energy",
+            pure_noise_ratio=0.0,
+            spec_augment=False,
+        )
+        return train_set, val_set, "synthetic"
+
+    sources = _real_sources(args)
+    if args.val_dir:
+        train_sources = sources
+        val_sources = collect_folder_sources(args.val_dir)
+        if not val_sources:
+            raise RuntimeError(f"no validation audio found in {args.val_dir}")
+    else:
+        if len(sources) < 2:
+            raise RuntimeError("need at least two real-speech clips to make a held-out validation split")
+        train_idx, val_idx = split_train_val_indices(len(sources), args.val_fraction, args.seed)
+        train_sources = [sources[i] for i in train_idx]
+        val_sources = [sources[i] for i in val_idx]
+    train_set = VadDataset(
+        sources=train_sources,
+        data_root=args.data_root,
+        augment=not args.no_augment,
+        pure_noise_ratio=args.pure_noise_ratio,
+        spec_augment=not args.no_augment,
+        lazy=True,
+        **common,
+    )
+    val_set = VadDataset(
+        sources=val_sources,
+        data_root=args.data_root,
+        seed=args.seed + 99,
+        augment=not args.no_augment,
+        pure_noise_ratio=0.0,
+        spec_augment=False,
+        deterministic=True,
+        lazy=True,
+        duration_s=args.duration_s,
+        label_mode=args.label_mode,
+        noise_dir=args.noise_dir,
+        rir_dir=args.rir_dir,
+        max_ram_clips=args.max_ram_clips or None,
+        max_clip_s=args.max_clip_s,
+    )
+    return train_set, val_set, "real"
 
 
 def train(args: argparse.Namespace) -> Path:
@@ -172,32 +279,14 @@ def train(args: argparse.Namespace) -> Path:
     output_dir = Path(args.out)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    hf_names = [item.strip() for item in args.hf_datasets.split(",") if item.strip()]
-    train_set = VadDataset(
-        synthetic=args.synthetic,
-        n_synth=args.n_synth,
-        duration_s=args.duration_s,
-        seed=args.seed,
-        data_root=args.data_root,
-        hf_datasets=hf_names or None,
-        max_hf_items=args.max_hf_items,
-        augment=not args.no_augment,
-        label_mode=args.label_mode,
-        noise_dir=args.noise_dir,
-        rir_dir=args.rir_dir,
-    )
-    val_set = VadDataset(
-        synthetic=True,
-        n_synth=max(8, args.n_synth // 4) if args.synthetic else 12,
-        duration_s=args.duration_s,
-        seed=args.seed + 99,
-        augment=False,
-        label_mode="energy",
-    )
+    train_set, val_set, val_kind = build_train_val_sets(args)
 
-    model = build_model().to(device)
-    n_params = assert_parameter_budget(model)
-    print(f"device={device} parameters={n_params} train_clips={len(train_set)} val_clips={len(val_set)}")
+    model = build_model(args.preset).to(device)
+    n_params = assert_parameter_budget(model, preset=args.preset)
+    log(
+        f"device={device} preset={args.preset} parameters={n_params} "
+        f"train_clips={len(train_set)} val_clips={len(val_set)} val_kind={val_kind}"
+    )
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(args.epochs, 1))
@@ -208,7 +297,7 @@ def train(args: argparse.Namespace) -> Path:
     if args.pos_weight > 0:
         pos_weight = torch.tensor([args.pos_weight], device=device)
 
-    best_val = math.inf
+    best_score = -math.inf if val_kind == "real" else math.inf
     best_path = output_dir / "best.pt"
     last_path = output_dir / "last.pt"
     history: list[dict[str, Any]] = []
@@ -249,22 +338,33 @@ def train(args: argparse.Namespace) -> Path:
             "train_loss": train_loss,
             "val_loss": val_metrics["loss"],
             "val_accuracy": val_metrics["accuracy"],
+            "val_roc_auc": val_metrics["roc_auc"],
+            "val_kind": val_kind,
             "lr": float(scheduler.get_last_lr()[0]),
             "qat": use_qat,
         }
         history.append(row)
-        print(
+        log(
             f"epoch {epoch:03d} train_loss={train_loss:.4f} "
             f"val_loss={val_metrics['loss']:.4f} val_acc={val_metrics['accuracy']:.3f} "
-            f"qat={use_qat}"
+            f"val_roc_auc={val_metrics['roc_auc']:.3f} qat={use_qat}"
         )
         save_checkpoint(last_path, model, optimizer, epoch, row)
-        if val_metrics["loss"] < best_val:
-            best_val = val_metrics["loss"]
+        if val_kind == "real":
+            auc = val_metrics["roc_auc"]
+            score = auc if not math.isnan(auc) else -val_metrics["loss"]
+            improved = score > best_score
+        else:
+            score = val_metrics["loss"]
+            improved = score < best_score
+        if improved:
+            best_score = score
             save_checkpoint(best_path, model, optimizer, epoch, row)
 
+    if not best_path.exists():
+        save_checkpoint(best_path, model, optimizer, args.epochs, history[-1] if history else {})
     (output_dir / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
-    print(f"wrote {best_path} and {last_path}")
+    log(f"wrote {best_path} and {last_path}")
 
     if args.export:
         from neural_vad.export import export_checkpoint
@@ -272,7 +372,7 @@ def train(args: argparse.Namespace) -> Path:
         onnx_path = output_dir / "vad_int8.onnx"
         export_checkpoint(best_path, onnx_path, calibration_clips=min(8, len(train_set)))
         size_bytes = onnx_path.stat().st_size
-        print(f"exported {onnx_path} ({size_bytes / 1024:.2f} KB)")
+        log(f"exported {onnx_path} ({size_bytes / 1024:.2f} KB)")
         if size_bytes >= MAX_ONNX_BYTES:
             raise SystemExit(f"INT8 ONNX is {size_bytes} bytes; must be < {MAX_ONNX_BYTES}")
     return best_path
@@ -290,6 +390,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rir-dir", type=str, default=None)
     parser.add_argument("--label-mode", choices=("energy", "silero"), default="energy")
     parser.add_argument("--no-augment", action="store_true")
+    parser.add_argument("--preset", choices=("small", "max100k"), default=DEFAULT_PRESET)
+    parser.add_argument("--val-fraction", type=float, default=0.1)
+    parser.add_argument("--val-dir", type=str, default=None)
+    parser.add_argument("--pure-noise-ratio", type=float, default=0.15)
+    parser.add_argument("--max-ram-clips", type=int, default=0, help="cap cached processed clips; 0 keeps lazy loading unbounded by count")
+    parser.add_argument("--max-clip-s", type=float, default=8.0)
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--qat-epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)

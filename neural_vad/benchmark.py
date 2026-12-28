@@ -11,7 +11,7 @@ from typing import Any, Callable
 import numpy as np
 
 from neural_vad.config import HOP_LENGTH, MAX_ONNX_BYTES, SAMPLE_RATE
-from neural_vad.data import load_ava_or_folder, make_synthetic_eval_set
+from neural_vad.data import load_ava_or_folder, make_synthetic_eval_set, snr_bucket
 from neural_vad.features import as_float_mono
 from neural_vad.metrics import summarize_scores
 from neural_vad.model import NeuralVad, count_parameters
@@ -92,6 +92,33 @@ def neural_scores(runtime: NeuralVadRuntime, wav: np.ndarray) -> tuple[np.ndarra
     return scores, latency
 
 
+def clip_hours(clips: list[dict[str, Any]]) -> float:
+    samples = 0
+    for clip in clips:
+        wav = np.asarray(clip["waveform"]).reshape(-1)
+        samples += int(wav.size)
+    return float(samples) / float(SAMPLE_RATE) / 3600.0
+
+
+def clip_frames(clips: list[dict[str, Any]]) -> int:
+    frames = 0
+    for clip in clips:
+        labels = np.asarray(clip["labels"]).reshape(-1)
+        wav = np.asarray(clip["waveform"]).reshape(-1)
+        frames += int(min(labels.shape[0], wav.size // HOP_LENGTH))
+    return frames
+
+
+def _clip_snr(clip: dict[str, Any]) -> float | None:
+    value = clip.get("snr_db")
+    if value is None:
+        return None
+    array = np.asarray(value, dtype=np.float32).reshape(-1)
+    if array.size == 0:
+        return None
+    return float(array[0])
+
+
 def _concat_eval(
     clips: list[dict[str, np.ndarray]],
     scorer: Callable[[np.ndarray], tuple[np.ndarray, float]],
@@ -114,6 +141,46 @@ def _concat_eval(
     )
 
 
+def grouped_breakdown(
+    clips: list[dict[str, Any]],
+    scored: dict[str, tuple[np.ndarray, np.ndarray]],
+    key_fn: Callable[[dict[str, Any]], str],
+) -> list[dict[str, Any]]:
+    groups: dict[str, list[int]] = {}
+    for index, clip in enumerate(clips):
+        groups.setdefault(key_fn(clip), []).append(index)
+    rows: list[dict[str, Any]] = []
+    for name in sorted(groups):
+        indices = groups[name]
+        subset = [clips[i] for i in indices]
+        row: dict[str, Any] = {
+            "group": name,
+            "n_clips": len(subset),
+            "hours": clip_hours(subset),
+            "frames": clip_frames(subset),
+        }
+        for model_name, (labels, scores) in scored.items():
+            # Rebuild per-clip slices from concatenated arrays by walking clips in order.
+            cursor = 0
+            lab_parts: list[np.ndarray] = []
+            sco_parts: list[np.ndarray] = []
+            for clip_index, clip in enumerate(clips):
+                n = min(np.asarray(clip["labels"]).shape[0], np.asarray(clip["waveform"]).size // HOP_LENGTH)
+                if clip_index in indices:
+                    lab_parts.append(labels[cursor : cursor + n])
+                    sco_parts.append(scores[cursor : cursor + n])
+                cursor += n
+            metrics = summarize_scores(
+                np.concatenate(lab_parts) if lab_parts else np.zeros(0, dtype=np.float32),
+                np.concatenate(sco_parts) if sco_parts else np.zeros(0, dtype=np.float32),
+            )
+            prefix = model_name.replace(" ", "_").lower()
+            row[f"{prefix}_roc_auc"] = metrics["roc_auc"]
+            row[f"{prefix}_f1"] = metrics["f1"]
+        rows.append(row)
+    return rows
+
+
 def _fmt(value: float | None, digits: int = 3) -> str:
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return "n/a"
@@ -130,6 +197,8 @@ def markdown_table(rows: list[dict[str, Any]]) -> str:
         "FAR @ 1% Miss",
         "FAR @ 5% Miss",
         "CPU Latency (ms/frame)",
+        "Hours",
+        "Frames",
     ]
     lines = [
         "| " + " | ".join(headers) + " |",
@@ -148,6 +217,8 @@ def markdown_table(rows: list[dict[str, Any]]) -> str:
                     _fmt(row.get("far_at_1pct_miss")),
                     _fmt(row.get("far_at_5pct_miss")),
                     _fmt(row.get("latency_ms"), 3),
+                    _fmt(row.get("hours"), 4),
+                    "n/a" if row.get("frames") is None else str(int(row["frames"])),
                 ]
             )
             + " |"
@@ -155,15 +226,44 @@ def markdown_table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def breakdown_table(title: str, rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return f"### {title}\n\nNo grouped clips.\n"
+    metric_keys = [key for key in rows[0] if key.endswith("_roc_auc")]
+    headers = ["Group", "Clips", "Hours", "Frames"] + [key.replace("_", " ") for key in metric_keys]
+    lines = [
+        f"### {title}",
+        "",
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(["---"] * len(headers)) + " |",
+    ]
+    for row in rows:
+        values = [
+            str(row["group"]),
+            str(row["n_clips"]),
+            _fmt(row.get("hours"), 4),
+            str(int(row.get("frames") or 0)),
+        ]
+        for key in metric_keys:
+            values.append(_fmt(row.get(key)))
+        lines.append("| " + " | ".join(values) + " |")
+    return "\n".join(lines)
+
+
 def load_eval_clips(args: argparse.Namespace) -> list[dict[str, np.ndarray]]:
     if args.synthetic:
         return make_synthetic_eval_set(n_clips=args.n_eval, duration_s=args.duration_s, seed=args.seed)
+    if args.ava_csv:
+        clips = load_ava_or_folder(args.ava_csv, audio_root=args.ava_audio_dir or args.eval_dir)
+        if not clips:
+            raise RuntimeError(f"no AVA-Speech audio matched {args.ava_csv}")
+        return clips
     if args.eval_dir:
         clips = load_ava_or_folder(args.eval_dir)
         if not clips:
             raise RuntimeError(f"no evaluation audio found in {args.eval_dir}")
         return clips
-    raise RuntimeError("provide --synthetic or --eval-dir")
+    raise RuntimeError("provide --synthetic, --eval-dir, or --ava-csv")
 
 
 def benchmark(args: argparse.Namespace) -> dict[str, Any]:
@@ -176,7 +276,18 @@ def benchmark(args: argparse.Namespace) -> dict[str, Any]:
 
     clips = load_eval_clips(args)
     runtime = NeuralVadRuntime(model_path)
-    n_params = count_parameters(NeuralVad())
+    n_params = None
+    sidecar = model_path.with_suffix(model_path.suffix + ".json")
+    if sidecar.exists():
+        try:
+            payload = json.loads(sidecar.read_text(encoding="utf-8"))
+            n_params = payload.get("parameters")
+        except Exception:
+            n_params = None
+    if n_params is None:
+        n_params = count_parameters(NeuralVad())
+    hours = clip_hours(clips)
+    frames = clip_frames(clips)
 
     def neural_scorer(wav: np.ndarray) -> tuple[np.ndarray, float]:
         return neural_scores(runtime, wav)
@@ -189,9 +300,14 @@ def benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "size_kb": size_bytes / 1024.0,
             "parameters": n_params,
             "latency_ms": latency,
+            "hours": hours,
+            "frames": frames,
             **neural_metrics,
         }
     ]
+    scored: dict[str, tuple[np.ndarray, np.ndarray]] = {
+        "neural_vad INT8": (labels, scores),
+    }
 
     dsp_labels, dsp_pred, dsp_latency = _concat_eval(clips, dsp_scores)
     dsp_metrics = summarize_scores(dsp_labels, dsp_pred, threshold=0.5)
@@ -201,9 +317,12 @@ def benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "size_kb": 0.0,
             "parameters": 0,
             "latency_ms": dsp_latency,
+            "hours": hours,
+            "frames": frames,
             **dsp_metrics,
         }
     )
+    scored["VaaniStream DSP"] = (dsp_labels, dsp_pred)
 
     silero_available = False
     if not args.skip_silero:
@@ -242,25 +361,52 @@ def benchmark(args: argparse.Namespace) -> dict[str, Any]:
                     "size_kb": silero_size,
                     "parameters": None,
                     "latency_ms": s_latency,
+                    "hours": hours,
+                    "frames": frames,
                     **s_metrics,
                 }
             )
+            scored["Silero VAD"] = (s_labels, s_scores)
 
+    language_rows = grouped_breakdown(
+        clips,
+        scored,
+        lambda clip: str(clip.get("language") or "unknown"),
+    )
+    snr_rows = grouped_breakdown(
+        clips,
+        scored,
+        lambda clip: snr_bucket(_clip_snr(clip)),
+    )
     table = markdown_table(rows)
-    print(table)
+    language_table = breakdown_table("Per-language breakdown", language_rows)
+    snr_table = breakdown_table("Per-SNR breakdown", snr_rows)
+    report = (
+        f"Evaluated {hours:.4f} hours ({frames} frames, {len(clips)} clips).\n\n"
+        + table
+        + "\n\n"
+        + language_table
+        + "\n\n"
+        + snr_table
+    )
+    print(report)
     payload = {
         "model": str(model_path),
         "size_bytes": size_bytes,
         "n_clips": len(clips),
+        "hours": hours,
+        "frames": frames,
         "silero_available": silero_available,
         "rows": rows,
-        "markdown": table,
+        "by_language": language_rows,
+        "by_snr": snr_rows,
+        "markdown": report,
     }
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     md_path = out_path.with_suffix(".md")
-    md_path.write_text(table + "\n", encoding="utf-8")
+    md_path.write_text(report + "\n", encoding="utf-8")
     print(f"wrote {out_path} and {md_path}")
     return payload
 
@@ -270,6 +416,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", type=str, default="neural_vad/artifacts/vad_int8.onnx")
     parser.add_argument("--synthetic", action="store_true")
     parser.add_argument("--eval-dir", type=str, default=None)
+    parser.add_argument("--ava-csv", type=str, default=None, help="AVA-Speech CSV labels (video_id,start,end,label)")
+    parser.add_argument("--ava-audio-dir", type=str, default=None)
     parser.add_argument("--n-eval", type=int, default=12)
     parser.add_argument("--duration-s", type=float, default=1.6)
     parser.add_argument("--seed", type=int, default=123)
@@ -280,7 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if not args.synthetic and not args.eval_dir:
+    if not args.synthetic and not args.eval_dir and not args.ava_csv:
         args.synthetic = True
     benchmark(args)
     return 0

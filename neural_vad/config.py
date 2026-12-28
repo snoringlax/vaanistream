@@ -21,10 +21,41 @@ PARAM_MIN = 40_000
 PARAM_MAX = 65_000
 MAX_ONNX_BYTES = 100 * 1024
 
+DEFAULT_PRESET = "small"
+PRESETS = {
+    "small": {
+        "name": "small",
+        "n_mels": N_MELS,
+        "conv_channels": 80,
+        "gru_hidden": 64,
+        "kernel_sizes": KERNEL_SIZES,
+        "dilations": DILATIONS,
+        "param_min": 40_000,
+        "param_max": 65_000,
+    },
+    "max100k": {
+        "name": "max100k",
+        "n_mels": N_MELS,
+        "conv_channels": 104,
+        "gru_hidden": 84,
+        "kernel_sizes": KERNEL_SIZES,
+        "dilations": DILATIONS,
+        "param_min": 65_000,
+        "param_max": 75_000,
+    },
+}
+
 DEFAULT_HIGH_THRESHOLD = 0.60
 DEFAULT_LOW_THRESHOLD = 0.35
 DEFAULT_HANGOVER_MS = 80
 DEFAULT_MIN_SPEECH_MS = 40
+
+AVA_SPEECH_LABELS = {
+    "CLEAN_SPEECH": 1,
+    "SPEECH_WITH_MUSIC": 1,
+    "SPEECH_WITH_NOISE": 1,
+    "NO_SPEECH": 0,
+}
 
 HF_DATASETS = {
     "librivad": "LibriVAD/LibriVAD",
