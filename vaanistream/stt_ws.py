@@ -178,3 +178,169 @@ async def _recv_transcript(ws: Any, timeout: float) -> str:
         raise SttWebSocketError(str(payload.get("data") or payload))
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     return str((data or {}).get("transcript") or "").strip()
+
+
+class OverlappedStreamingStt:
+    """v11: feed Saaras while the user is still speaking.
+
+    v7-v10 open the speech-to-text socket only after the voice activity detector
+    has already closed the turn, then push the whole utterance as a burst and
+    flush. Saaras then has to run its own speech segmentation over audio it has
+    only just received, which costs about 0.85-1.05 s after the flush.
+
+    This session models the live microphone instead:
+    - the capture clock starts when the turn starts, and the socket is opened
+      (pre-warmed) while the user speaks;
+    - every 40 ms frame is sent as soon as it has been captured, never earlier
+      than real time (frames buffered while the socket was connecting are sent
+      at once, which a live client would also do);
+    - the flush is sent the moment the clip / turn ends;
+    - transcripts that Saaras already emitted before the turn ended (it closes a
+      segment on its own when it hears a pause) are kept, so the wait after the
+      turn ends is measured from the end of the turn to the moment the
+      transcript the pipeline uses is actually in hand, and is zero when that
+      transcript had already arrived.
+
+    The transcript chosen is the first segment transcript, the same one the
+    v10 burst client returns (it stops at the first transcript after flush).
+    """
+
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
+
+    async def transcribe(
+        self,
+        pcm: np.ndarray | bytes,
+        language_code: str = "hi-IN",
+        on_partial: PartialCallback | None = None,
+        chunk_ms: int = STT_FRAME_MS,
+        timeout_s: float = 4.0,
+    ) -> dict[str, Any]:
+        import websockets
+
+        samples = as_int16(pcm)
+        headers = {
+            "api-subscription-key": self.api_key,
+            "Api-Subscription-Key": self.api_key,
+        }
+        url = stream_ws_url(language_code)
+        capture_started = time.perf_counter()
+        try:
+            ws = await websockets.connect(
+                url,
+                additional_headers=headers,
+                open_timeout=8,
+                close_timeout=2,
+                max_size=4 * 1024 * 1024,
+            )
+        except TypeError:
+            ws = await websockets.connect(
+                url,
+                extra_headers=headers,
+                open_timeout=8,
+                close_timeout=2,
+                max_size=4 * 1024 * 1024,
+            )
+        connected_at = time.perf_counter()
+
+        transcripts: list[tuple[float, str]] = []
+        got_transcript = asyncio.Event()
+
+        async def _reader() -> None:
+            try:
+                while True:
+                    raw = await ws.recv()
+                    if isinstance(raw, bytes):
+                        raw = raw.decode("utf-8", "replace")
+                    try:
+                        payload = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    if str(payload.get("type") or "") == "error":
+                        raise SttWebSocketError(str(payload.get("data") or payload))
+                    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+                    text = str((data or {}).get("transcript") or "").strip()
+                    if not text:
+                        continue
+                    transcripts.append((time.perf_counter(), text))
+                    got_transcript.set()
+                    if on_partial is not None:
+                        result = on_partial(text)
+                        if asyncio.iscoroutine(result):
+                            await result
+            except asyncio.CancelledError:
+                raise
+            except SttWebSocketError:
+                raise
+            except Exception:  # noqa: BLE001 - socket closed
+                return
+
+        reader = asyncio.create_task(_reader())
+        try:
+            chunk_samples = max(1, SAMPLE_RATE * chunk_ms // 1000)
+            frames_sent = 0
+            for start in range(0, samples.size, chunk_samples):
+                piece = samples[start : start + chunk_samples]
+                if not piece.size:
+                    continue
+                # Real-time capture: this frame exists only once its last sample arrived.
+                due = capture_started + (start + piece.size) / SAMPLE_RATE
+                delay = due - time.perf_counter()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                payload = {
+                    "audio": {
+                        "data": base64.b64encode(pcm_to_wav_bytes(piece)).decode("ascii"),
+                        "sample_rate": SAMPLE_RATE,
+                        "encoding": "audio/wav",
+                    }
+                }
+                await ws.send(json.dumps(payload))
+                frames_sent += 1
+
+            # The turn ends when the last captured audio has arrived.
+            end_of_audio = capture_started + samples.size / SAMPLE_RATE
+            now = time.perf_counter()
+            if now < end_of_audio:
+                await asyncio.sleep(end_of_audio - now)
+            flush_sent = time.perf_counter()
+            await ws.send(json.dumps({"type": "flush"}))
+            endpoint_at = max(end_of_audio, flush_sent)
+
+            if not transcripts:
+                waiter = asyncio.create_task(got_transcript.wait())
+                done, _ = await asyncio.wait(
+                    {waiter, reader}, timeout=timeout_s, return_when=asyncio.FIRST_COMPLETED
+                )
+                if not waiter.done():
+                    waiter.cancel()
+                if reader.done() and reader.exception() is not None:
+                    raise reader.exception()  # type: ignore[misc]
+            if not transcripts:
+                raise SttWebSocketError("streaming STT returned no transcript")
+            #            # first segment transcript is what v10 uses, so return as soon as it exists.
+            first_at, final = transcripts[0]
+            ready_at = max(first_at, endpoint_at)
+            stt_ms = max(0.0, (ready_at - endpoint_at) * 1000.0)
+            return {
+                "transcript": final,
+                "partials": [text for _, text in transcripts],
+                "language_code": language_code,
+                "latency_ms": stt_ms,
+                "finalize_ms": stt_ms,
+                "transport": "websocket-overlapped",
+                "frame_ms": chunk_ms,
+                "flush_immediate": True,
+                "connect_ms": (connected_at - capture_started) * 1000.0,
+                "frames_sent": frames_sent,
+                "segments": len(transcripts),
+                "transcript_before_endpoint": bool(first_at <= endpoint_at),
+                "flush_after_endpoint_ms": (flush_sent - end_of_audio) * 1000.0,
+            }
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+            try:
+                await ws.close()
+            except Exception:  # noqa: BLE001
+                pass

@@ -55,6 +55,10 @@ class TurnTelemetry:
     stt_frame_ms: int | None = None
     tts_stability_gated: bool = False
     stability_reason: str | None = None
+    vad_backend: str | None = None
+    stt_connect_ms: float | None = None
+    stt_segments: int | None = None
+    stt_transcript_before_endpoint: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

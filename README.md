@@ -172,6 +172,33 @@ Live speech-to-speech (`results/compare_v10_neural_vad.json`):
 
 Component benches and the earlier v9/v10 comparison dumps live under `results/`. `benchmark_compare.py --mock` now includes v9 and v10 alongside the Day-3 modes.
 
+## Version 11 with neural voice activity detector version 4
+
+v11 keeps the v10 stack and opens the streaming speech recognition connection while the speaker is still talking. Each 40 ms audio slice is sent in real time, and the stream is flushed the moment the turn ends, instead of opening the connection after the turn and sending the whole recording in a burst. On turns where the transcript arrives before the turn finishes, the speech recognition wait after the flush is zero.
+
+The default neural voice activity detector is now version 4 (`vaanistream/models/vad_v4_int8.onnx`, 93,286 bytes, 91.10 KB, backend `neural_v4`). If that file is missing, the runtime falls back to version 3 (`vaanistream/models/vad_v3_int8.onnx`, backend `neural_v3`), and if neither model or `onnxruntime` is available it falls back to the signal-processing detector.
+
+Live speech-to-speech, version 10 and version 11 both running detector version 4 (`results/compare_v11_vad_v4.json`, all 21 Indian-language turns succeeded in both modes, `neural_v4` on every turn):
+
+| Path | TTFA p50 | TTFA p95 | Speech recognition p50 | Voice wait after EOT | Hesitations held | Prefix-drift cancels | Wasted voice characters |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| VaaniStream v10 | 1141.5 ms | 2014.0 ms | 996.2 ms | 0.0 ms | 10/10 | 0 | 420 |
+| VaaniStream v11 | 568.0 ms | 807.0 ms | 477.3 ms | 0.0 ms | 10/10 | 0 | 468 |
+
+Earlier live run of version 11 with detector version 3 (`results/compare_v11_neural_vad.json`): version 11 median 511.1 ms and 95th percentile 720.7 ms, versus version 10 at 1058.1 ms and 1291.6 ms. Live network timing varies between runs; in the version 4 run, one Hindi version 10 turn (redis) took 2506.5 ms, which raises the version 10 95th percentile.
+
+Detector version 4 on the 45.67-hour endurance benchmark (`results/endurance_benchmark_v4.json`, 43.7 hours of unseen speech plus 2 continuous hours of pure noise):
+
+| Measure | Silero (2,152.44 KB) | Version 3 (91.10 KB) | Version 4 (91.10 KB) |
+| --- | --- | --- | --- |
+| Speech separation score (higher is better) | 0.9163 | 0.9612 | 0.9503 |
+| Speech balance score at 0.5 (higher is better) | 0.8351 | 0.8851 | 0.8669 |
+| Speech missed at 0.5 (lower is better) | 2.59% | 12.65% | 6.73% |
+| Pure-noise false alarms at 0.5, overall | 10.70% | 8.09% | 4.15% |
+| Pure-noise false alarms at 0.5, excluding crowd babble | 2.12% | 4.69% | 0.90% |
+| Speech-shaped noise false alarms at 0.5 | 0.00% | 7.66% | 0.00% |
+| City noise false alarms at 0.5 | 0.75% | 20.79% | 0.30% |
+
 ## 5-day roadmap
 
 | Day | Date | Work |

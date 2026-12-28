@@ -1,4 +1,9 @@
-"""Streaming runtime for the 91.10 KB v3 neural voice activity detector.
+"""Streaming runtime for the 91.10 KB neural voice activity detector.
+
+The default model is the version 4 INT8 graph (``vad_v4_int8.onnx``). If that
+file is missing, the runtime falls back to the version 3 graph
+(``vad_v3_int8.onnx``), and if neither model (or ``onnxruntime``) is
+available it falls back to the signal-processing detector.
 
 The model is an INT8 Open Neural Network Exchange graph that scores one
 20 ms frame of 16 kHz audio at a time. It carries four pieces of streaming
@@ -41,7 +46,29 @@ LOG_EPS = 1e-10
 DEFAULT_HIGH_THRESHOLD = 0.50
 DEFAULT_LOW_THRESHOLD = 0.35
 
-MODEL_PATH = Path(__file__).resolve().parent / "models" / "vad_v3_int8.onnx"
+MODEL_DIR = Path(__file__).resolve().parent / "models"
+V4_MODEL_PATH = MODEL_DIR / "vad_v4_int8.onnx"
+V3_MODEL_PATH = MODEL_DIR / "vad_v3_int8.onnx"
+MODEL_PATH = V4_MODEL_PATH
+
+
+def backend_name_for_model(model_path: str | Path) -> str:
+    """``neural_v4`` for the version 4 graph, ``neural_v3`` for version 3."""
+    name = Path(model_path).name
+    if "v4" in name:
+        return "neural_v4"
+    if "v3" in name:
+        return "neural_v3"
+    return "neural"
+
+
+def resolve_default_model_path() -> Path:
+    """Version 4 model when present, otherwise the version 3 model."""
+    if V4_MODEL_PATH.is_file():
+        return V4_MODEL_PATH
+    if V3_MODEL_PATH.is_file():
+        return V3_MODEL_PATH
+    return V4_MODEL_PATH
 
 
 def _hz_to_mel(hz):
@@ -208,7 +235,7 @@ class NeuralStreamingVad(LocalVad):
     decision changes.
     """
 
-    backend = "neural_v3"
+    backend = "neural_v4"
 
     def __init__(
         self,
@@ -218,6 +245,7 @@ class NeuralStreamingVad(LocalVad):
         low_threshold: float = DEFAULT_LOW_THRESHOLD,
     ) -> None:
         self.runtime = runtime
+        self.backend = backend_name_for_model(getattr(runtime, "model_path", MODEL_PATH))
         self.high_threshold = float(high_threshold)
         self.low_threshold = float(low_threshold)
         self.last_probability = 0.0
@@ -270,8 +298,9 @@ def signal_frame_decisions(vad: LocalVad, pcm: np.ndarray | bytes) -> list[tuple
     return out
 
 
-def neural_vad_available(model_path: str | Path = MODEL_PATH) -> bool:
-    if not Path(model_path).is_file():
+def neural_vad_available(model_path: str | Path | None = None) -> bool:
+    path = resolve_default_model_path() if model_path is None else Path(model_path)
+    if not path.is_file():
         return False
     try:
         import onnxruntime  # noqa: F401
@@ -285,11 +314,18 @@ _SHARED_RUNTIME: NeuralVadRuntime | None = None
 
 def build_voice_activity_detector(
     prefer_neural: bool = True,
-    model_path: str | Path = MODEL_PATH,
+    model_path: str | Path | None = None,
     config: VadConfig | None = None,
 ) -> LocalVad:
-    """Neural v3 detector when possible, otherwise the signal-processing detector."""
+    """Neural detector when possible, otherwise the signal-processing detector.
+
+    With no explicit ``model_path`` the version 4 model is used, falling back
+    to the version 3 model when the version 4 file is missing. An explicit
+    ``model_path`` is used as given, with no version fallback.
+    """
     global _SHARED_RUNTIME
+    resolved = resolve_default_model_path() if model_path is None else Path(model_path)
+    model_path = resolved
     if prefer_neural and neural_vad_available(model_path):
         try:
             if _SHARED_RUNTIME is None or _SHARED_RUNTIME.model_path != Path(model_path):

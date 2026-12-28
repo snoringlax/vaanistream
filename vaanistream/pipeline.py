@@ -1,4 +1,4 @@
-"""Naive sequential and VaaniStream v1-v10 voice pipelines."""
+"""Naive sequential and VaaniStream v1-v11 voice pipelines."""
 
 from __future__ import annotations
 
@@ -61,6 +61,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V8 = "vaanistream_v8"
     VAANISTREAM_V9 = "vaanistream_v9"
     VAANISTREAM_V10 = "vaanistream_v10"
+    VAANISTREAM_V11 = "vaanistream_v11"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -70,6 +71,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v11":
+            return cls.VAANISTREAM_V11
         if canonical == "vaanistream_v10":
             return cls.VAANISTREAM_V10
         if canonical == "vaanistream_v9":
@@ -149,26 +152,30 @@ def dropped_filler_hesitation(text: str) -> str | None:
 
 
 # v10 adds the 91.10 KB v3 neural voice activity detector on top of the v9 stack.
-NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10}
+# v11 keeps the v3 neural detector and overlaps streaming STT with the user speaking.
+NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11}
 # v9 and v10 share the local turn detector v2, prosody chunker and backchannel-aware barge-in.
-LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10}
+LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11}
 PREFILL_MODES = {
     PipelineMode.VAANISTREAM_V6,
     PipelineMode.VAANISTREAM_V7,
     PipelineMode.VAANISTREAM_V8,
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
+    PipelineMode.VAANISTREAM_V11,
 }
 STREAM_STT_MODES = {
     PipelineMode.VAANISTREAM_V7,
     PipelineMode.VAANISTREAM_V8,
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
+    PipelineMode.VAANISTREAM_V11,
 }
 SMALL_FRAME_STT_MODES = {
     PipelineMode.VAANISTREAM_V8,
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
+    PipelineMode.VAANISTREAM_V11,
 }
 SHORT_PAUSE_VAD_MODES = {
     PipelineMode.VAANISTREAM_V5,
@@ -177,8 +184,11 @@ SHORT_PAUSE_VAD_MODES = {
     PipelineMode.VAANISTREAM_V8,
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
+    PipelineMode.VAANISTREAM_V11,
 }
 WS_TTS_MODES = SHORT_PAUSE_VAD_MODES
+# v10 and v11 share the dropped-filler hold, cross-script prefix keep and gated-audio release.
+V10_STACK_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11}
 
 
 def script_family(text: str) -> str:
@@ -236,6 +246,8 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V11:
+        key = "vaanistream_v11"
     elif parsed == PipelineMode.VAANISTREAM_V10:
         key = "vaanistream_v10"
     elif parsed == PipelineMode.VAANISTREAM_V9:
@@ -304,6 +316,8 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V11:
+            return "vaanistream_v11"
         if self.mode == PipelineMode.VAANISTREAM_V10:
             return "vaanistream_v10"
         if self.mode == PipelineMode.VAANISTREAM_V9:
@@ -509,6 +523,7 @@ class VoicePipeline:
             language=normalize_language(language),
             kind=kind,
         )
+        telemetry.vad_backend = self.vad_backend
         self._expected_eot = expected_eot
         self._turn_language = normalize_language(language)
         wall_started = time.perf_counter()
@@ -606,12 +621,29 @@ class VoicePipeline:
                         await emit({"type": "stt_partial", "text": text, "transport": "websocket"})
 
                     frame_ms = STT_FRAME_MS if self.mode in SMALL_FRAME_STT_MODES else 100
-                    stt = await self.clients.transcribe_streaming(
-                        pcm,
-                        language_code=stt_lang,
-                        on_partial=_partial,
-                        chunk_ms=frame_ms,
-                    )
+                    if self.mode == PipelineMode.VAANISTREAM_V11:
+                        # v11: audio goes to Saaras in real time while the user speaks,
+                        # and the flush goes out as soon as the captured turn ends.
+                        stt = await self.clients.transcribe_overlapped(
+                            pcm,
+                            language_code=stt_lang,
+                            on_partial=_partial,
+                            chunk_ms=frame_ms,
+                        )
+                        telemetry.stt_connect_ms = stt.get("connect_ms")
+                        telemetry.stt_segments = stt.get("segments")
+                        telemetry.stt_transcript_before_endpoint = stt.get("transcript_before_endpoint")
+                        if stt.get("overlapped_fallback"):
+                            telemetry.errors.append(
+                                "overlapped STT fell back: " + str(stt.get("overlapped_fallback"))
+                            )
+                    else:
+                        stt = await self.clients.transcribe_streaming(
+                            pcm,
+                            language_code=stt_lang,
+                            on_partial=_partial,
+                            chunk_ms=frame_ms,
+                        )
                     telemetry.stt_frame_ms = int(stt.get("frame_ms") or frame_ms)
                     telemetry.stt_transport = str(stt.get("transport") or "websocket")
                 else:
@@ -795,7 +827,7 @@ class VoicePipeline:
         prism = telemetry.prism_ms or 0.0
         llm = telemetry.llm_ttft_ms or 0.0
         tts = telemetry.tts_ttfb_ms or 0.0
-        if self.mode == PipelineMode.VAANISTREAM_V10:
+        if self.mode in V10_STACK_MODES:
             telemetry.prism_overlap_ms = min(prism, llm + float(PREFILL_LEAD_MS))
             telemetry.prefill_lead_ms = float(PREFILL_LEAD_MS)
             ready = int(getattr(self, "_v10_ready_chunks_at_eot", 0) or 0)
@@ -865,7 +897,7 @@ class VoicePipeline:
         pause_ms = float(SHORT_PAUSE_MS + 20)
         decision = detector.decide(transcript or "", pause_ms)
         reason = decision.reason
-        if self.mode == PipelineMode.VAANISTREAM_V10:
+        if self.mode in V10_STACK_MODES:
             dropped = dropped_filler_hesitation(transcript or "")
             if dropped:
                 latency_ms = (time.perf_counter() - started) * 1000.0
@@ -1058,7 +1090,7 @@ class VoicePipeline:
         drifted = bool(partial) and not prefix_holds(partial, transcript)
         if (
             drifted
-            and self.mode == PipelineMode.VAANISTREAM_V10
+            and self.mode in V10_STACK_MODES
             and task is not None
             and bool((transcript or "").strip())
             and (cross_script_prefix(partial, transcript) or shares_code_mixed_terms(partial, transcript))
@@ -1397,7 +1429,7 @@ class VoicePipeline:
                 stream_error.append(exc)
             finally:
                 if (
-                    self.mode == PipelineMode.VAANISTREAM_V10
+                    self.mode in V10_STACK_MODES
                     and not stream_error
                     and not self._cancel.is_set()
                 ):

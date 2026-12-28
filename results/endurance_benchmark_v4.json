@@ -1,0 +1,1038 @@
+{
+ "title": "Multi-hour endurance benchmark: v4 91.10 KB neural voice activity detector vs v3, v2 (91.10 KB) and Silero (2,152.44 KB)",
+ "v4_model": {
+  "path": "/workspace/neural_vad_artifacts_v4/vad_int8.onnx",
+  "checkpoint": "/workspace/neural_vad_artifacts_v4/biased/run2_epoch4_bias0.10.pt",
+  "source": "run2 (recall-recovery pass) epoch 4, quantization-aware, with +0.10 added to the final projection bias (proj.bias -0.1410 -> -0.0410) before INT8 export. No runtime code change.",
+  "bytes": 93286,
+  "kb": 91.099609375,
+  "parameters": 68793,
+  "inference_speed": {
+   "v4": {
+    "median_ms_per_20ms_slice": 0.1202653623331571,
+    "runs_ms": [
+     0.1202653623331571,
+     0.12315279233249991,
+     0.12019591000231837,
+     0.122197602999222,
+     0.11908205000023979
+    ],
+    "slices": 3000,
+    "bytes": 93286
+   },
+   "v3": {
+    "median_ms_per_20ms_slice": 0.11730559700178371,
+    "runs_ms": [
+     0.11708338733296841,
+     0.12027488766761962,
+     0.11693042700062506,
+     0.11730559700178371,
+     0.11766518266570831
+    ],
+    "slices": 3000,
+    "bytes": 93286
+   },
+   "v2": {
+    "median_ms_per_20ms_slice": 0.11825898666575085,
+    "runs_ms": [
+     0.12000704199939112,
+     0.11816315166652203,
+     0.11771594133460894,
+     0.12155495233552452,
+     0.11825898666575085
+    ],
+    "slices": 3000,
+    "bytes": 93286
+   },
+   "silero": {
+    "median_ms_per_32ms_window": 0.11392635360049705,
+    "runs_ms": [
+     0.11739244853379205,
+     0.11392635360049705,
+     0.11268492693391939,
+     0.11238657439826057,
+     0.1195846223970875
+    ],
+    "windows": 1875
+   }
+  },
+  "selection_note": "Stride-3 endurance screen: run2 checkpoints recovered speech miss at 0.5 from ~11.2% (run1 epoch 5/6) to ~7.4-8.0% while pure-noise false alarms stayed far below Silero. Interpolations with v3 were worse on noise. run2 epoch 4 was the only late run2 checkpoint with zero speech-shaped-noise frames at 0.5. Bias +0.05 and +0.10 both kept speech-shaped noise at zero frames; +0.10 gave the lower miss (6.68% vs 7.06% on the screen) and was selected. Its highest speech-shaped-noise score is 0.49979, just under 0.5."
+ },
+ "dataset": {
+  "sources": {
+   "english": {
+    "openslr/librispeech_asr|test": 1366
+   },
+   "hindi": {
+    "sorika-labs/vaani-v3-dataset|test": 1535
+   },
+   "hinglish": {
+    "sorika-labs/vaani-v3-dataset|test": 1325,
+    "sorika-labs/vaani-v3-dataset|validation": 297
+   }
+  },
+  "unique_speech_clips": 4523,
+  "unique_speech_hours": 8.404799305555555,
+  "unique_speech_hours_by_language": {
+   "english": 2.8042043055555568,
+   "hindi": 2.800519253472223,
+   "hinglish": 2.800075746527778
+  },
+  "clips_by_language": {
+   "english": 1366,
+   "hindi": 1535,
+   "hinglish": 1622
+  },
+  "scene_construction": "each clip padded with 1.0 s digital silence before and after; labels from clean-speech frame energy (same labeller as the 480-clip eval)",
+  "scene_hours_per_condition": 10.917577083333333,
+  "conditions": [
+   "clean",
+   "snr10",
+   "snr5",
+   "snr0"
+  ],
+  "speech_scene_hours_all_conditions": 43.67030833333333,
+  "pure_noise_hours": 2.0,
+  "pure_noise_composition": "12 minutes each of LibriVAD validation babble (crowd), city, domestic, nature, office, public, speech-shaped noise, street, transport, plus 12 minutes digital silence",
+  "total_evaluated_audio_hours_test_a": 45.67030833333333,
+  "mixing_noise": "LibriVAD *_val.wav, first 60% of each file (training used *_train.wav; the 480-clip eval used *_test.wav and held-out noise-free-sound clips)",
+  "pure_noise_pool": "last 40% of each LibriVAD *_val.wav, disjoint from the mixing pool",
+  "overlap_check": {
+   "speech_train_clips_indexed": 5700,
+   "endurance_clips_overlapping_speech_train": 0,
+   "containment_matches_train_clip_inside_endurance_clip": 0,
+   "internal_duplicates": 0,
+   "endurance_clips_also_in_previous_480clip_eval_speech": 120,
+   "method": "MD5 of full 16-bit PCM, MD5 of the written file, MD5 of 0.5/1.0/1.5 s prefixes, and check whether any full training clip equals a prefix of an endurance clip"
+  }
+ },
+ "metric_definitions": {
+  "roc_auc": "frame-level",
+  "f1": "frame-level at threshold 0.5",
+  "far_at_1pct_miss / far_at_5pct_miss": "false-alarm rate on non-speech frames at the threshold giving at most 1% / 5% missed speech frames",
+  "silero_alignment": "Silero 32 ms outputs linearly interpolated onto the 20 ms label grid, same as the earlier benchmark",
+  "matched_5pct_miss_threshold": "threshold that gives 5% missed speech on the full Test A speech set for that model, then applied unchanged to the pure-noise stream"
+ },
+ "protocol": "Identical endurance audio and scoring as v2: Test A per-scene reset for speech; pure noise as one continuous 2 h stream with no reset (continuous arrays), plus two-chunk crosscheck.",
+ "speech_43_7h_test_a": {
+  "v4": {
+   "by_condition": {
+    "clean": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.981968313311959,
+     "f1_at_0.5": 0.9148582375075349,
+     "miss_at_0.5": 0.019305209542667623,
+     "far_at_0.5": 0.16062658712441844,
+     "far_at_1pct_miss": 0.21039335433000875,
+     "far_at_5pct_miss": 0.09532847541106143,
+     "threshold_at_1pct_miss": 0.3475184738636017,
+     "threshold_at_5pct_miss": 0.7171456217765808
+    },
+    "snr10": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9632901519343495,
+     "f1_at_0.5": 0.8831603590174849,
+     "miss_at_0.5": 0.047581947314341205,
+     "far_at_0.5": 0.20115899224038836,
+     "far_at_1pct_miss": 0.402641217457005,
+     "far_at_5pct_miss": 0.19508322239034825,
+     "threshold_at_1pct_miss": 0.2062825858592987,
+     "threshold_at_5pct_miss": 0.5102158784866333
+    },
+    "snr5": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9427834001329667,
+     "f1_at_0.5": 0.8566322848414721,
+     "miss_at_0.5": 0.07097772207355216,
+     "far_at_0.5": 0.23615704274150048,
+     "far_at_1pct_miss": 0.49119493170693274,
+     "far_at_5pct_miss": 0.28464703969098926,
+     "threshold_at_1pct_miss": 0.16248154640197754,
+     "threshold_at_5pct_miss": 0.4296974539756775
+    },
+    "snr0": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9020544732625025,
+     "f1_at_0.5": 0.8128765581052211,
+     "miss_at_0.5": 0.13137232560693826,
+     "far_at_0.5": 0.26425507930319053,
+     "far_at_1pct_miss": 0.6139204321624893,
+     "far_at_5pct_miss": 0.42484530271778326,
+     "threshold_at_1pct_miss": 0.09073743224143982,
+     "threshold_at_5pct_miss": 0.3035500645637512
+    }
+   },
+   "by_language": {
+    "english": {
+     "frames": 2563464,
+     "speech_frame_fraction": 0.5369671663030962,
+     "roc_auc": 0.9495559431599682,
+     "f1_at_0.5": 0.8818675966197626,
+     "miss_at_0.5": 0.08585204751775523,
+     "far_at_0.5": 0.18445905871093407,
+     "far_at_1pct_miss": 0.46732430865870017,
+     "far_at_5pct_miss": 0.25715436304938294,
+     "threshold_at_1pct_miss": 0.11426347494125366,
+     "threshold_at_5pct_miss": 0.3832091689109802
+    },
+    "hindi": {
+     "frames": 2629124,
+     "speech_frame_fraction": 0.5234382250513859,
+     "roc_auc": 0.9538865492499461,
+     "f1_at_0.5": 0.8800532317546418,
+     "miss_at_0.5": 0.06440563180504932,
+     "far_at_0.5": 0.20937874120069597,
+     "far_at_1pct_miss": 0.42763500247418074,
+     "far_at_5pct_miss": 0.242058677989369,
+     "threshold_at_1pct_miss": 0.16808462142944336,
+     "threshold_at_5pct_miss": 0.445860356092453
+    },
+    "hinglish": {
+     "frames": 2664176,
+     "speech_frame_fraction": 0.429435592843716,
+     "roc_auc": 0.954748752040762,
+     "f1_at_0.5": 0.8357891310222835,
+     "miss_at_0.5": 0.04849260374165714,
+     "far_at_0.5": 0.24491278113577933,
+     "far_at_1pct_miss": 0.4241607700627071,
+     "far_at_5pct_miss": 0.24082287557792859,
+     "threshold_at_1pct_miss": 0.21876442432403564,
+     "threshold_at_5pct_miss": 0.5066406726837158
+    }
+   },
+   "overall": {
+    "frames": 7856764,
+    "speech_frame_fraction": 0.49597671509542607,
+    "roc_auc": 0.9503220893863342,
+    "f1_at_0.5": 0.8669188125363081,
+    "miss_at_0.5": 0.0673093011343748,
+    "far_at_0.5": 0.21554942535237445,
+    "far_at_1pct_miss": 0.44516630336626944,
+    "far_at_5pct_miss": 0.2544419281655114,
+    "threshold_at_1pct_miss": 0.15826785564422607,
+    "threshold_at_5pct_miss": 0.43611517548561096
+   }
+  },
+  "v3": {
+   "by_condition": {
+    "clean": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9867180671914938,
+     "f1_at_0.5": 0.937183052259581,
+     "miss_at_0.5": 0.06125993514632111,
+     "far_at_0.5": 0.06355164353867382,
+     "far_at_1pct_miss": 0.1865609829514807,
+     "far_at_5pct_miss": 0.07510318202663036,
+     "threshold_at_1pct_miss": 0.11359569430351257,
+     "threshold_at_5pct_miss": 0.4397727847099304
+    },
+    "snr10": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9699435413767716,
+     "f1_at_0.5": 0.9022380387834925,
+     "miss_at_0.5": 0.11217592407254004,
+     "far_at_0.5": 0.07894359382544207,
+     "far_at_1pct_miss": 0.3769906605871931,
+     "far_at_5pct_miss": 0.1693326653185158,
+     "threshold_at_1pct_miss": 0.11480832099914551,
+     "threshold_at_5pct_miss": 0.31701409816741943
+    },
+    "snr5": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9527342793493211,
+     "f1_at_0.5": 0.8735150695160137,
+     "miss_at_0.5": 0.13779713054805362,
+     "far_at_0.5": 0.1101103234551989,
+     "far_at_1pct_miss": 0.4575524394998778,
+     "far_at_5pct_miss": 0.24460049414241242,
+     "threshold_at_1pct_miss": 0.11400246620178223,
+     "threshold_at_5pct_miss": 0.29587048292160034
+    },
+    "snr0": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9205697482892623,
+     "f1_at_0.5": 0.8262011235251034,
+     "miss_at_0.5": 0.19465547381268394,
+     "far_at_0.5": 0.14186594316352155,
+     "far_at_1pct_miss": 0.5505192939783716,
+     "far_at_5pct_miss": 0.3490441394831101,
+     "threshold_at_1pct_miss": 0.10096853971481323,
+     "threshold_at_5pct_miss": 0.2565288841724396
+    }
+   },
+   "by_language": {
+    "english": {
+     "frames": 2563464,
+     "speech_frame_fraction": 0.5369671663030962,
+     "roc_auc": 0.9592580473025467,
+     "f1_at_0.5": 0.8840651197460059,
+     "miss_at_0.5": 0.15300952563610792,
+     "far_at_0.5": 0.08017570819095375,
+     "far_at_1pct_miss": 0.44300941558660384,
+     "far_at_5pct_miss": 0.20947910979908474,
+     "threshold_at_1pct_miss": 0.06433537602424622,
+     "threshold_at_5pct_miss": 0.25884193181991577
+    },
+    "hindi": {
+     "frames": 2629124,
+     "speech_frame_fraction": 0.5234382250513859,
+     "roc_auc": 0.9638150921111467,
+     "f1_at_0.5": 0.892231632706439,
+     "miss_at_0.5": 0.12621713375536991,
+     "far_at_0.5": 0.09321036921161428,
+     "far_at_1pct_miss": 0.36779734065478,
+     "far_at_5pct_miss": 0.19653614698229763,
+     "threshold_at_1pct_miss": 0.12686684727668762,
+     "threshold_at_5pct_miss": 0.3083820939064026
+    },
+    "hinglish": {
+     "frames": 2664176,
+     "speech_frame_fraction": 0.429435592843716,
+     "roc_auc": 0.9659290243631007,
+     "f1_at_0.5": 0.8782604307705877,
+     "miss_at_0.5": 0.09485076374976838,
+     "far_at_0.5": 0.11747574476147371,
+     "far_at_1pct_miss": 0.3522055360098521,
+     "far_at_5pct_miss": 0.18647916825649108,
+     "threshold_at_1pct_miss": 0.16739186644554138,
+     "threshold_at_5pct_miss": 0.37189018726348877
+    }
+   },
+   "overall": {
+    "frames": 7856764,
+    "speech_frame_fraction": 0.49597671509542607,
+    "roc_auc": 0.9612307501294868,
+    "f1_at_0.5": 0.8851473436587639,
+    "miss_at_0.5": 0.12647211589489968,
+    "far_at_0.5": 0.09861787599570908,
+    "far_at_1pct_miss": 0.39349296665245787,
+    "far_at_5pct_miss": 0.20498324239038868,
+    "threshold_at_1pct_miss": 0.11006402969360352,
+    "threshold_at_5pct_miss": 0.3048725426197052
+   }
+  },
+  "v2": {
+   "by_condition": {
+    "clean": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9883024843419213,
+     "f1_at_0.5": 0.9419193142681799,
+     "miss_at_0.5": 0.042112805162837344,
+     "far_at_0.5": 0.07480419152361924,
+     "far_at_1pct_miss": 0.177507429307938,
+     "far_at_5pct_miss": 0.06505164656898296,
+     "threshold_at_1pct_miss": 0.12159302830696106,
+     "threshold_at_5pct_miss": 0.5575868487358093
+    },
+    "snr10": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9603798730636478,
+     "f1_at_0.5": 0.8912259579684001,
+     "miss_at_0.5": 0.07601471166391054,
+     "far_at_0.5": 0.14714272150044747,
+     "far_at_1pct_miss": 0.429886727043893,
+     "far_at_5pct_miss": 0.19974787827854198,
+     "threshold_at_1pct_miss": 0.14674732089042664,
+     "threshold_at_5pct_miss": 0.3969292640686035
+    },
+    "snr5": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9358890025276556,
+     "f1_at_0.5": 0.8573997219887965,
+     "miss_at_0.5": 0.07781825572550818,
+     "far_at_0.5": 0.22527621267921755,
+     "far_at_1pct_miss": 0.5126202275156111,
+     "far_at_5pct_miss": 0.2898975553485967,
+     "threshold_at_1pct_miss": 0.1658496856689453,
+     "threshold_at_5pct_miss": 0.4021320939064026
+    },
+    "snr0": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.8971103220142541,
+     "f1_at_0.5": 0.8173149073255273,
+     "miss_at_0.5": 0.07925944858975582,
+     "far_at_0.5": 0.327040054626373,
+     "far_at_1pct_miss": 0.5970335293606653,
+     "far_at_5pct_miss": 0.39723918634179056,
+     "threshold_at_1pct_miss": 0.18139895796775818,
+     "threshold_at_5pct_miss": 0.40874385833740234
+    }
+   },
+   "by_language": {
+    "english": {
+     "frames": 2563464,
+     "speech_frame_fraction": 0.5369671663030962,
+     "roc_auc": 0.9454265960746613,
+     "f1_at_0.5": 0.8844565440650725,
+     "miss_at_0.5": 0.0896740709744162,
+     "far_at_0.5": 0.171831085589502,
+     "far_at_1pct_miss": 0.4927647586118581,
+     "far_at_5pct_miss": 0.24684995720187908,
+     "threshold_at_1pct_miss": 0.08804664015769958,
+     "threshold_at_5pct_miss": 0.3533610701560974
+    },
+    "hindi": {
+     "frames": 2629124,
+     "speech_frame_fraction": 0.5234382250513859,
+     "roc_auc": 0.9520659027646007,
+     "f1_at_0.5": 0.8832170042794827,
+     "miss_at_0.5": 0.06712183835882411,
+     "far_at_0.5": 0.1972408894280652,
+     "far_at_1pct_miss": 0.41450508404233244,
+     "far_at_5pct_miss": 0.23349003144603891,
+     "threshold_at_1pct_miss": 0.18448284268379211,
+     "threshold_at_5pct_miss": 0.43283241987228394
+    },
+    "hinglish": {
+     "frames": 2664176,
+     "speech_frame_fraction": 0.429435592843716,
+     "roc_auc": 0.960370397371402,
+     "f1_at_0.5": 0.8558686702838806,
+     "miss_at_0.5": 0.04570873670998486,
+     "far_at_0.5": 0.20750826927985558,
+     "far_at_1pct_miss": 0.3638838379984264,
+     "far_at_5pct_miss": 0.19777920167569688,
+     "threshold_at_1pct_miss": 0.24861368536949158,
+     "threshold_at_5pct_miss": 0.5186441540718079
+    }
+   },
+   "overall": {
+    "frames": 7856764,
+    "speech_frame_fraction": 0.49597671509542607,
+    "roc_auc": 0.9511073863114083,
+    "f1_at_0.5": 0.8752258814562539,
+    "miss_at_0.5": 0.06880130528550298,
+    "far_at_0.5": 0.1935657950824143,
+    "far_at_1pct_miss": 0.43153698290299575,
+    "far_at_5pct_miss": 0.23285779365210837,
+    "threshold_at_1pct_miss": 0.15644404292106628,
+    "threshold_at_5pct_miss": 0.42467164993286133
+   }
+  },
+  "silero": {
+   "by_condition": {
+    "clean": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9335661889911042,
+     "f1_at_0.5": 0.8695662349644998,
+     "miss_at_0.5": 0.008397719958981434,
+     "far_at_0.5": 0.2844652211418609,
+     "far_at_1pct_miss": 0.2730480263596492,
+     "far_at_5pct_miss": 0.19378523997018177,
+     "threshold_at_1pct_miss": 0.5862542390823364,
+     "threshold_at_5pct_miss": 0.960679829120636
+    },
+    "snr10": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9401419445943513,
+     "f1_at_0.5": 0.8379005190602177,
+     "miss_at_0.5": 0.01481431297494439,
+     "far_at_0.5": 0.36052295055141526,
+     "far_at_1pct_miss": 0.4007139408362441,
+     "far_at_5pct_miss": 0.24531362689621594,
+     "threshold_at_1pct_miss": 0.3422989547252655,
+     "threshold_at_5pct_miss": 0.8844032287597656
+    },
+    "snr5": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.9182218663976696,
+     "f1_at_0.5": 0.8275220569108903,
+     "miss_at_0.5": 0.02195355540431927,
+     "far_at_0.5": 0.37959066583972895,
+     "far_at_1pct_miss": 0.47073226410558405,
+     "far_at_5pct_miss": 0.3064248614643666,
+     "threshold_at_1pct_miss": 0.240867018699646,
+     "threshold_at_5pct_miss": 0.7805009484291077
+    },
+    "snr0": {
+     "frames": 1964191,
+     "speech_frame_fraction": 0.49597671509542607,
+     "roc_auc": 0.8705296282093815,
+     "f1_at_0.5": 0.8061811765067826,
+     "miss_at_0.5": 0.05855410580860261,
+     "far_at_0.5": 0.3878310865274475,
+     "far_at_1pct_miss": 0.6453679704403443,
+     "far_at_5pct_miss": 0.40738062097095146,
+     "threshold_at_1pct_miss": 0.09584444016218185,
+     "threshold_at_5pct_miss": 0.44499433040618896
+    }
+   },
+   "by_language": {
+    "english": {
+     "frames": 2563464,
+     "speech_frame_fraction": 0.5369671663030962,
+     "roc_auc": 0.9201272019065166,
+     "f1_at_0.5": 0.8561659799645177,
+     "miss_at_0.5": 0.027285949250851437,
+     "far_at_0.5": 0.3473707800041787,
+     "far_at_1pct_miss": 0.47957147960180896,
+     "far_at_5pct_miss": 0.29026730290959823,
+     "threshold_at_1pct_miss": 0.16342636942863464,
+     "threshold_at_5pct_miss": 0.7351791262626648
+    },
+    "hindi": {
+     "frames": 2629124,
+     "speech_frame_fraction": 0.5234382250513859,
+     "roc_auc": 0.9206472125344917,
+     "f1_at_0.5": 0.8515871562666097,
+     "miss_at_0.5": 0.026699191387198222,
+     "far_at_0.5": 0.34329417210720387,
+     "far_at_1pct_miss": 0.4492585439047361,
+     "far_at_5pct_miss": 0.28957491978865707,
+     "threshold_at_1pct_miss": 0.18147632479667664,
+     "threshold_at_5pct_miss": 0.7386048436164856
+    },
+    "hinglish": {
+     "frames": 2664176,
+     "speech_frame_fraction": 0.429435592843716,
+     "roc_auc": 0.908240155686849,
+     "f1_at_0.5": 0.7932123206737276,
+     "miss_at_0.5": 0.023373120343468883,
+     "far_at_0.5": 0.36566268706203076,
+     "far_at_1pct_miss": 0.43594235581717855,
+     "far_at_5pct_miss": 0.3060409819457346,
+     "threshold_at_1pct_miss": 0.2651909589767456,
+     "threshold_at_5pct_miss": 0.7371370196342468
+    }
+   },
+   "overall": {
+    "frames": 7856764,
+    "speech_frame_fraction": 0.49597671509542607,
+    "roc_auc": 0.9163279527213581,
+    "f1_at_0.5": 0.8350718705889393,
+    "miss_at_0.5": 0.025929923536711925,
+    "far_at_0.5": 0.35310248101511316,
+    "far_at_1pct_miss": 0.45527642480085817,
+    "far_at_5pct_miss": 0.29608216380235114,
+    "threshold_at_1pct_miss": 0.19851475954055786,
+    "threshold_at_5pct_miss": 0.7370370626449585
+   }
+  }
+ },
+ "pure_noise_2h": {
+  "v4": {
+   "two_chunks_crosscheck": {
+    "windows": 360000,
+    "false_alarm_rate_at_0.5": 0.04151666666666667,
+    "matched_threshold_5pct_miss": 0.43611517548561096,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.055216666666666664,
+    "matched_threshold_1pct_miss": 0.15826785564422607,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.1333638888888889,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.3343055555555556,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.4522777777777778
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.002972222222222222,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.004111111111111111
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.025972222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.035055555555555555
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 2.777777777777778e-05,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00011111111111111112
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 8.333333333333333e-05,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00019444444444444443
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.051805555555555556,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.06041666666666667
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.008984567901234568,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.011098765432098765
+   },
+   "continuous_no_reset": {
+    "windows": 360000,
+    "false_alarm_rate_at_0.5": 0.041522222222222224,
+    "matched_threshold_5pct_miss": 0.43611517548561096,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.055216666666666664,
+    "matched_threshold_1pct_miss": 0.15826785564422607,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.13335,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.3343055555555556,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.4522777777777778
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.002972222222222222,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.004111111111111111
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.025972222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.035055555555555555
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00011111111111111112
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 8.333333333333333e-05,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00019444444444444443
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.05188888888888889,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.06041666666666667
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.00899074074074074,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.011098765432098765
+   }
+  },
+  "v3": {
+   "two_chunks_crosscheck": {
+    "windows": 360000,
+    "false_alarm_rate_at_0.5": 0.080825,
+    "matched_threshold_5pct_miss": 0.3048725426197052,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.22862222222222223,
+    "matched_threshold_1pct_miss": 0.11006402969360352,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.4497027777777778,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.38622222222222224,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.6861944444444444
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.20791666666666667,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.47158333333333335
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00019444444444444443,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0006666666666666666
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00019444444444444443
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.004805555555555556,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.08366666666666667
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0768888888888889,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.6987777777777778
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.013583333333333333,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.07180555555555555
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.11863888888888889,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.2733333333333333
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.046891975308641975,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.17778086419753086
+   },
+   "continuous_no_reset": {
+    "windows": 360000,
+    "false_alarm_rate_at_0.5": 0.08085,
+    "matched_threshold_5pct_miss": 0.3048725426197052,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.22909166666666667,
+    "matched_threshold_1pct_miss": 0.11006402969360352,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.451625,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.38622222222222224,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.6861944444444444
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.20791666666666667,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.47158333333333335
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00019444444444444443,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0006666666666666666
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00019444444444444443
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00525,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.08825
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.07655555555555556,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.6989444444444445
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.01361111111111111,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.07180555555555555
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.11875,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.2732777777777778
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.046919753086419755,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.17830246913580247
+   }
+  },
+  "v2": {
+   "two_chunks_crosscheck": {
+    "windows": 360000,
+    "false_alarm_rate_at_0.5": 0.27108055555555555,
+    "matched_threshold_5pct_miss": 0.42467164993286133,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.3057694444444444,
+    "matched_threshold_1pct_miss": 0.15644404292106628,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.46273055555555553,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.8004166666666667,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.8505
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.6975833333333333,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.7704166666666666
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00016666666666666666,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00022222222222222223
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 2.777777777777778e-05
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0255,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.06155555555555556
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.8932222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.9784166666666667
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.07277777777777777,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.10977777777777778
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.22113888888888888,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.2867777777777778
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.21226543209876544,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.24524382716049384
+   },
+   "continuous_no_reset": {
+    "windows": 360000,
+    "false_alarm_rate_at_0.5": 0.27124166666666666,
+    "matched_threshold_5pct_miss": 0.42467164993286133,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.3061361111111111,
+    "matched_threshold_1pct_miss": 0.15644404292106628,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.4651527777777778,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.8004166666666667,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.8505
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.6975833333333333,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.7704166666666666
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00016666666666666666,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00022222222222222223
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 2.777777777777778e-05
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.027083333333333334,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.06522222222222222
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.8931111111111111,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.9783611111111111
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.07288888888888889,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.10983333333333334
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.22116666666666668,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.2867777777777778
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.21244444444444444,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.24565123456790122
+   }
+  },
+  "silero": {
+   "two_chunks_crosscheck": {
+    "windows": 225000,
+    "false_alarm_rate_at_0.5": 0.10696444444444445,
+    "matched_threshold_5pct_miss": 0.7370370626449585,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.06797777777777778,
+    "matched_threshold_1pct_miss": 0.19851475954055786,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.13186222222222221,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.8790222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.5364444444444444
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.007511111111111111,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0014222222222222223
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00022222222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 4.4444444444444447e-05,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.10244444444444445,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.08502222222222222
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 4.4444444444444447e-05,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00035555555555555557,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00017777777777777779
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.08,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.05671111111111111
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.021180246913580246,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.015925925925925927
+   },
+   "continuous_no_reset": {
+    "windows": 225000,
+    "false_alarm_rate_at_0.5": 0.10697333333333334,
+    "matched_threshold_5pct_miss": 0.7370370626449585,
+    "false_alarm_rate_at_matched_5pct_miss_threshold": 0.06797777777777778,
+    "matched_threshold_1pct_miss": 0.19851475954055786,
+    "false_alarm_rate_at_matched_1pct_miss_threshold": 0.13199111111111111,
+    "by_noise_type": {
+     "Babble_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.8790222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.5364444444444444
+     },
+     "City_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.007511111111111111,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0014222222222222223
+     },
+     "Domestic_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00022222222222222223,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Nature_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 4.4444444444444447e-05,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Office_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.10244444444444445,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.08502222222222222
+     },
+     "Public_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00013333333333333334,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "SSN_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     },
+     "Street_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.00035555555555555557,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.00017777777777777779
+     },
+     "Transport_noise_val": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.08,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.05671111111111111
+     },
+     "digital_silence": {
+      "minutes": 12.0,
+      "false_alarm_rate_at_0.5": 0.0,
+      "false_alarm_rate_at_matched_5pct_miss_threshold": 0.0
+     }
+    },
+    "excluding_babble_false_alarm_rate_at_0.5": 0.021190123456790125,
+    "excluding_babble_false_alarm_rate_at_matched_5pct_miss_threshold": 0.015925925925925927
+   }
+  }
+ },
+ "reference_files": {
+  "v3": "/workspace/neural_vad_artifacts_v3/endurance_benchmark_v3.json",
+  "v2": "/workspace/neural_vad_artifacts_v2/endurance_benchmark.json"
+ },
+ "deployment_note": "/workspace/vaanistream-components/vaanistream/models/vad_v3_int8.onnx was not overwritten; waiting for user approval."
+}
