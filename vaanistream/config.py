@@ -156,6 +156,15 @@ MOCK_LIVE = {
         "tts_ttfb_ms": 286.0,
         "prefill_lead_ms": 180.0,
     },
+    "vaanistream_v11": {
+        "vad_ms": 90.0,
+        "prism_ms": 0.17,
+        "stt_ms": 60.0,
+        "llm_ttft_ms": 718.3,
+        "first_chunk_ms": 520.0,
+        "tts_ttfb_ms": 286.0,
+        "prefill_lead_ms": 180.0,
+    },
     "vaanistream_v10": {
         "vad_ms": 90.0,
         "prism_ms": 0.17,
@@ -219,6 +228,9 @@ MODE_ALIASES = {
     "vaanistream_v10": "vaanistream_v10",
     "v10": "vaanistream_v10",
     "pipeline_v10": "vaanistream_v10",
+    "vaanistream_v11": "vaanistream_v11",
+    "v11": "vaanistream_v11",
+    "pipeline_v11": "vaanistream_v11",
 }
 
 

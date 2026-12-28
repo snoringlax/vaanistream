@@ -1,0 +1,28 @@
+{
+  "config": {
+    "preset": "max100k",
+    "n_mels": 40,
+    "conv_channels": 104,
+    "gru_hidden": 84,
+    "kernel_sizes": [
+      5,
+      5,
+      3
+    ],
+    "dilations": [
+      1,
+      2,
+      4
+    ],
+    "param_min": 65000,
+    "param_max": 75000
+  },
+  "parameters": 68793,
+  "n_mels": 40,
+  "conv_channels": 104,
+  "gru_hidden": 84,
+  "preset": "max100k",
+  "int8_bytes": 93286,
+  "int8_kb": 91.099609375,
+  "checkpoint": "/workspace/neural_vad_artifacts_v4/biased/run2_epoch4_bias0.10.pt"
+}

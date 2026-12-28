@@ -24,7 +24,7 @@ from vaanistream.config import (
     TTS_STREAM_URL,
     TTS_URL,
 )
-from vaanistream.stt_ws import StreamingSttSocket, SttWebSocketError
+from vaanistream.stt_ws import OverlappedStreamingStt, StreamingSttSocket, SttWebSocketError
 from vaanistream.tts_ws import PersistentTtsSocket, TtsWebSocketError
 
 log = logging.getLogger("vaanistream.clients")
@@ -119,6 +119,7 @@ class SarvamClients:
         self.request_count = 0
         self.tts_socket = PersistentTtsSocket(api_key)
         self.stt_socket = StreamingSttSocket(api_key)
+        self.stt_overlapped = OverlappedStreamingStt(api_key)
         self.last_tts_transport = "http"
         self.last_stt_transport = "http"
 
@@ -185,6 +186,27 @@ class SarvamClients:
             result = await self.transcribe(pcm, language_code=language_code)
             result["transport"] = "rest"
             result["finalize_ms"] = result["latency_ms"]
+            return result
+
+    async def transcribe_overlapped(
+        self,
+        pcm: Any,
+        language_code: str = "hi-IN",
+        on_partial: Any = None,
+        chunk_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """v11: stream audio to Saaras in real time while the user speaks."""
+        try:
+            kwargs: dict[str, Any] = {"language_code": language_code, "on_partial": on_partial}
+            if chunk_ms is not None:
+                kwargs["chunk_ms"] = chunk_ms
+            result = await self.stt_overlapped.transcribe(pcm, **kwargs)
+            self.last_stt_transport = "websocket-overlapped"
+            return result
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Overlapped streaming STT failed (%s); falling back to burst streaming STT", exc)
+            result = await self.transcribe_streaming(pcm, language_code=language_code, on_partial=on_partial, chunk_ms=chunk_ms)
+            result["overlapped_fallback"] = str(exc)
             return result
 
     async def chat_complete(self, text: str) -> dict[str, Any]:

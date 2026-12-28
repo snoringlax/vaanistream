@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from vaanistream.audio import as_int16
 from vaanistream.http_pool import close_shared_pool, get_shared_pool
 from vaanistream.languages import public_languages
-from vaanistream.pipeline import PipelineMode, VoicePipeline
+from vaanistream.pipeline import NEURAL_VAD_MODES,  PipelineMode, VoicePipeline
 from vaanistream.prompts import PROMPTS, prompt_by_id, prompts_for_language, public_prompt
 
 ROOT = Path(__file__).resolve().parent
@@ -230,7 +230,7 @@ class VoiceSession:
         pcm = as_int16(raw)
         self.pcm_chunks.append(pcm)
         if (
-            self.pipeline.mode == PipelineMode.VAANISTREAM_V10
+            self.pipeline.mode in NEURAL_VAD_MODES
             and self.pipeline._assistant_speaking
         ):
             # v10: listener audio goes through the neural voice activity

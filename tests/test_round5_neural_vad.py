@@ -1,4 +1,4 @@
-"""Round 5 tests: 91.10 KB v3 neural voice activity detector runtime and v10 wiring."""
+"""Round 5 tests: 91.10 KB neural voice activity detector runtime and v10 wiring."""
 
 from __future__ import annotations
 
@@ -122,11 +122,11 @@ def test_v10_uses_neural_vad_and_earlier_modes_do_not() -> None:
     v10 = VoicePipeline(mode="v10", mock=True)
     v9 = VoicePipeline(mode="v9", mock=True)
     v8 = VoicePipeline(mode="v8", mock=True)
-    assert v10.vad_backend == "neural_v3"
+    assert v10.vad_backend == "neural_v4"
     assert v9.vad_backend == "signal_processing"
     assert v8.vad_backend == "signal_processing"
     v9.set_mode("v10")
-    assert v9.vad_backend == "neural_v3"
+    assert v9.vad_backend == "neural_v4"
     v9.set_mode("v8")
     assert v9.vad_backend == "signal_processing"
 
@@ -145,10 +145,35 @@ def test_v10_listener_audio_uses_neural_vad_and_backchannel_controller() -> None
         return quiet, loud
 
     quiet, loud = asyncio.run(run())
-    assert quiet["vad_backend"] == "neural_v3"
+    assert quiet["vad_backend"] == "neural_v4"
     assert not any(frame["is_speech"] for frame in quiet["frames"])
     assert quiet["actions"] == []
-    assert loud["vad_backend"] == "neural_v3"
+    assert loud["vad_backend"] == "neural_v4"
     assert any(frame["is_speech"] for frame in loud["frames"])
     assert any(action["action"] == "cancel" for action in loud["actions"])
     assert loud["cancelled"] is True
+
+def test_default_model_is_v4_and_falls_back_to_v3(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert MODEL_PATH.name == "vad_v4_int8.onnx"
+    detector = build_voice_activity_detector(prefer_neural=True)
+    assert isinstance(detector, NeuralStreamingVad)
+    assert detector.backend == "neural_v4"
+    assert detector.runtime.model_path.name == "vad_v4_int8.onnx"
+    assert detector.runtime.model_path.stat().st_size == 93_286
+
+    # Version 4 missing: fall back to the version 3 graph.
+    monkeypatch.setattr(nvr, "V4_MODEL_PATH", tmp_path / "vad_v4_int8.onnx")
+    monkeypatch.setattr(nvr, "_SHARED_RUNTIME", None)
+    assert nvr.resolve_default_model_path() == nvr.V3_MODEL_PATH
+    fallback_v3 = build_voice_activity_detector(prefer_neural=True)
+    assert isinstance(fallback_v3, NeuralStreamingVad)
+    assert fallback_v3.backend == "neural_v3"
+    assert fallback_v3.runtime.model_path.name == "vad_v3_int8.onnx"
+
+    # Both missing: fall back to the signal-processing detector.
+    monkeypatch.setattr(nvr, "V3_MODEL_PATH", tmp_path / "vad_v3_int8.onnx")
+    monkeypatch.setattr(nvr, "_SHARED_RUNTIME", None)
+    fallback_signal = build_voice_activity_detector(prefer_neural=True)
+    assert type(fallback_signal) is LocalVad
+    assert fallback_signal.backend == "signal_processing"
+    monkeypatch.setattr(nvr, "_SHARED_RUNTIME", None)

@@ -47,6 +47,7 @@ MODES = (
     PipelineMode.VAANISTREAM_V8,
     PipelineMode.VAANISTREAM_V9,
     PipelineMode.VAANISTREAM_V10,
+    PipelineMode.VAANISTREAM_V11,
 )
 MODE_KEYS = (
     "naive",
@@ -60,6 +61,7 @@ MODE_KEYS = (
     "vaanistream_v8",
     "vaanistream_v9",
     "vaanistream_v10",
+    "vaanistream_v11",
 )
 
 
@@ -239,6 +241,8 @@ def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
 def mode_key(mode: PipelineMode) -> str:
     if mode == PipelineMode.NAIVE:
         return "naive"
+    if mode == PipelineMode.VAANISTREAM_V11:
+        return "vaanistream_v11"
     if mode == PipelineMode.VAANISTREAM_V10:
         return "vaanistream_v10"
     if mode == PipelineMode.VAANISTREAM_V9:
