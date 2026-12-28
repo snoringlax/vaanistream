@@ -199,6 +199,23 @@ Detector version 4 on the 45.67-hour endurance benchmark (`results/endurance_ben
 | Speech-shaped noise false alarms at 0.5 | 0.00% | 7.66% | 0.00% |
 | City noise false alarms at 0.5 | 0.75% | 20.79% | 0.30% |
 
+
+## Version 12
+
+v12 uses Sarvam's fast real-time speech-recognition socket with manual turn-ending. It sends the end-of-speech signal at the version 4 neural detector's 60 ms silence boundary, acts on a safe interim transcript when one arrives, and decides the Marathi question ending and unpunctuated final request words locally, so no turn falls back to the cloud turn check.
+
+The default neural voice activity detector stays version 4 (`vaanistream/models/vad_v4_int8.onnx`, backend `neural_v4`), including for version 10 and version 11.
+
+Live speech-to-speech (`results/compare_v12_neural_vad.json`, all 21 Indian-language turns succeeded in every version, `vad_v4_int8.onnx` active on version 12):
+
+| Path | TTFA p50 | TTFA p95 | Voice detector wait | Speech recognition p50 | Turn decision p50 | Voice wait after EOT | Hesitations held | Prefix-drift cancels | Wasted voice characters |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Naive | 2701.83 ms | 5148.74 ms | 3.43 ms | 712.49 ms | 0.0 ms | 1545.50 ms | 0/10 | 0 | 0 |
+| VaaniStream v11 | 571.86 ms | 800.93 ms | 90.0 ms | 464.82 ms | 0.56 ms | 0.0 ms | 10/10 | 0 | 436 |
+| VaaniStream v12 | 371.54 ms | 429.93 ms | 60.0 ms | 311.21 ms | 0.55 ms | 0.0 ms | 10/10 | 1 | 360 |
+
+Version 12 median time to first audio is 371.54 ms, versus 571.86 ms for version 11 and 2701.83 ms for the naive setup. The local turn decision is 0.55 ms with zero cloud fallbacks. The single prefix-drift cancellation was on the Bengali hesitation turn, which was still held correctly.
+
 ## 5-day roadmap
 
 | Day | Date | Work |

@@ -40,7 +40,7 @@ def mock_stage_timings(mode: str, index: int = 0) -> dict[str, float]:
         ttfa_ms = vad_ms + prism_ms + stt_ms + llm_ttft_ms + tts_ttfb_ms
         overlap_ms = 0.0
         tts_wait_after_eot_ms = tts_ttfb_ms
-    elif canonical in {"vaanistream_v6", "vaanistream_v7", "vaanistream_v8", "vaanistream_v9", "vaanistream_v10", "vaanistream_v11"}:
+    elif canonical in {"vaanistream_v6", "vaanistream_v7", "vaanistream_v8", "vaanistream_v9", "vaanistream_v10", "vaanistream_v11", "vaanistream_v12"}:
         base = MOCK_LIVE[canonical]
         vad_ms = float(base["vad_ms"])
         prism_ms = float(base["prism_ms"]) + index * 0.8
