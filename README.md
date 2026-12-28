@@ -159,6 +159,19 @@ It exports an 8-bit model under 100 KB and includes a Silero comparison
 benchmark. See `neural_vad/README.md` for the synthetic smoke run and the
 full training path.
 
+## Version 10
+
+v10 wires the 91.10 KB INT8 neural voice activity detector (`vaanistream/models/vad_v3_int8.onnx`) into the live pipeline, replaces the cloud Prism wait with turn detector v2, splits replies with the prosody chunker, and handles listener audio through a backchannel-aware barge-in controller so short `haan` / `hmm` acknowledgements duck playback instead of cancelling the turn.
+
+Live speech-to-speech (`results/compare_v10_neural_vad.json`):
+
+| Path | TTFA p50 | TTFA p95 | Voice wait after EOT | Hesitations held |
+| --- | --- | --- | --- | --- |
+| Naive | 2256.7 ms | 4072.4 ms | 1067.6 ms | 0/10 |
+| VaaniStream v10 | 1056.1 ms | 1246.6 ms | 0.0 ms | 10/10 |
+
+Component benches and the earlier v9/v10 comparison dumps live under `results/`. `benchmark_compare.py --mock` now includes v9 and v10 alongside the Day-3 modes.
+
 ## 5-day roadmap
 
 | Day | Date | Work |

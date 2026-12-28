@@ -1,0 +1,206 @@
+{
+  "replies": 130,
+  "systems": {
+    "Industry standard A: sentence chunker": {
+      "replies": 130,
+      "ttfa_p50_ms": 226.0,
+      "ttfa_p95_ms": 394.0,
+      "ttfa_mean_ms": 226.4,
+      "bad_split_rate": 0.0,
+      "bad_splits": 0,
+      "boundaries": 134,
+      "avg_subsequent_chunk_words": 5.89,
+      "wasted_chars_stable": 0.0,
+      "wasted_chars_on_revision": 14.5,
+      "processor_us_per_token": 1.28,
+      "examples": [
+        {
+          "language": "hindi",
+          "chunks": [
+            "नमस्ते!",
+            "आपका ऑर्डर कल शाम तक पहुँच जाएगा।",
+            "क्या मैं डिलीवरी का पता बदल दूँ?"
+          ],
+          "first_ms": 25.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "आपके खाते में ₹1,250.50 बचे हैं।",
+            "अगली किस्त 5:30 PM पर कटेगी।"
+          ],
+          "first_ms": 191.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "डॉ. शर्मा से अपॉइंटमेंट सोमवार सुबह 10:15 बजे है।",
+            "कृपया 10 मिनट पहले पहुँचें।"
+          ],
+          "first_ms": 285.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "मैंने आपकी शिकायत दर्ज कर ली है, और शिकायत संख्या 48291 है।",
+            "हमारी टीम 24 घंटे में संपर्क करेगी।"
+          ],
+          "first_ms": 394.0
+        }
+      ]
+    },
+    "Industry standard B: fixed 6-word chunker": {
+      "replies": 130,
+      "ttfa_p50_ms": 191.0,
+      "ttfa_p95_ms": 191.0,
+      "ttfa_mean_ms": 191.0,
+      "bad_split_rate": 0.0333,
+      "bad_splits": 7,
+      "boundaries": 210,
+      "avg_subsequent_chunk_words": 4.43,
+      "wasted_chars_stable": 0.0,
+      "wasted_chars_on_revision": 14.5,
+      "processor_us_per_token": 0.76,
+      "examples": [
+        {
+          "language": "hindi",
+          "chunks": [
+            "नमस्ते! आपका ऑर्डर कल शाम तक",
+            "पहुँच जाएगा। क्या मैं डिलीवरी का",
+            "पता बदल दूँ?"
+          ],
+          "first_ms": 191.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "आपके खाते में ₹1,250.50 बचे हैं।",
+            "अगली किस्त 5:30 PM पर कटेगी।"
+          ],
+          "first_ms": 191.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "डॉ. शर्मा से अपॉइंटमेंट सोमवार सुबह",
+            "10:15 बजे है। कृपया 10 मिनट",
+            "पहले पहुँचें।"
+          ],
+          "first_ms": 191.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "मैंने आपकी शिकायत दर्ज कर ली",
+            "है, और शिकायत संख्या 48291 है।",
+            "हमारी टीम 24 घंटे में संपर्क",
+            "करेगी।"
+          ],
+          "first_ms": 191.0
+        }
+      ]
+    },
+    "VaaniStream v8 AdaptiveChunker": {
+      "replies": 130,
+      "ttfa_p50_ms": 126.0,
+      "ttfa_p95_ms": 252.0,
+      "ttfa_mean_ms": 128.1,
+      "bad_split_rate": 0.3643,
+      "bad_splits": 98,
+      "boundaries": 269,
+      "avg_subsequent_chunk_words": 4.63,
+      "wasted_chars_stable": 0.0,
+      "wasted_chars_on_revision": 14.62,
+      "processor_us_per_token": 1.91,
+      "examples": [
+        {
+          "language": "hindi",
+          "chunks": [
+            "नमस्ते!",
+            "आपका ऑर्डर कल शाम तक पहुँच जाएगा।",
+            "क्या मैं डिलीवरी का पता बदल दूँ?"
+          ],
+          "first_ms": 25.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "आपके खाते में ₹1,",
+            "250.50 बचे हैं।",
+            "अगली किस्त 5:",
+            "30 PM पर कटेगी।"
+          ],
+          "first_ms": 126.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "डॉ.",
+            "शर्मा से अपॉइंटमेंट सोमवार सुबह 10:",
+            "15 बजे है।",
+            "कृपया 10 मिनट पहले पहुँचें।"
+          ],
+          "first_ms": 25.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "मैंने आपकी शिकायत दर्ज कर ली है,",
+            "और शिकायत संख्या 48291 है।",
+            "हमारी टीम 24 घंटे में संपर्क करेगी।"
+          ],
+          "first_ms": 226.0
+        }
+      ]
+    },
+    "VaaniStream upgraded prosody-aware chunker": {
+      "replies": 130,
+      "ttfa_p50_ms": 126.0,
+      "ttfa_p95_ms": 191.0,
+      "ttfa_mean_ms": 121.0,
+      "bad_split_rate": 0.0,
+      "bad_splits": 0,
+      "boundaries": 230,
+      "avg_subsequent_chunk_words": 5.59,
+      "wasted_chars_stable": 0.0,
+      "wasted_chars_on_revision": 0.0,
+      "processor_us_per_token": 4.4,
+      "examples": [
+        {
+          "language": "hindi",
+          "chunks": [
+            "नमस्ते!",
+            "आपका ऑर्डर कल शाम तक पहुँच जाएगा।",
+            "क्या मैं डिलीवरी का पता बदल दूँ?"
+          ],
+          "first_ms": 25.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "आपके खाते में ₹1,250.50 बचे हैं।",
+            "अगली किस्त 5:30 PM पर कटेगी।"
+          ],
+          "first_ms": 191.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "डॉ. शर्मा से अपॉइंटमेंट सोमवार सुबह 10:15 बजे है।",
+            "कृपया 10 मिनट पहले पहुँचें।"
+          ],
+          "first_ms": 285.0
+        },
+        {
+          "language": "hindi",
+          "chunks": [
+            "मैंने आपकी शिकायत",
+            "दर्ज कर ली है, और शिकायत संख्या 48291 है।",
+            "हमारी टीम 24 घंटे में संपर्क करेगी।"
+          ],
+          "first_ms": 126.0
+        }
+      ]
+    }
+  }
+}

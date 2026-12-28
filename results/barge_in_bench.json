@@ -1,0 +1,2116 @@
+{
+  "benchmark": "barge_in",
+  "cases": 206,
+  "languages": [
+    "hindi",
+    "hinglish",
+    "tamil",
+    "telugu",
+    "bengali",
+    "marathi",
+    "kannada",
+    "malayalam",
+    "gujarati",
+    "punjabi",
+    "indian_english"
+  ],
+  "category_counts": {
+    "backchannel": 71,
+    "interruption": 47,
+    "noise": 55,
+    "stress_dropped_transcript": 11,
+    "stress_long_backchannel": 11,
+    "stress_voiced_short_noise": 11
+  },
+  "software_cancel_median_ms": 0.128,
+  "systems": {
+    "Industry standard A: naive acoustic barge-in (>100 ms)": {
+      "cases": 206,
+      "interruptions": 47,
+      "backchannels": 71,
+      "noise_bursts": 55,
+      "true_interruption_recall_pct": 100.0,
+      "false_interruption_backchannel_pct": 100.0,
+      "false_interruption_noise_pct": 0.0,
+      "median_cancel_latency_ms": 120.13,
+      "p95_cancel_latency_ms": 120.13,
+      "median_soft_duck_latency_ms": null,
+      "software_cancel_ms": 0.128,
+      "cpu_us_per_frame": 12.52,
+      "stress_long_backchannel_false_interruption_pct": 100.0,
+      "stress_dropped_transcript_recall_pct": 100.0,
+      "stress_voiced_short_noise_false_interruption_pct": 45.45,
+      "per_language": {
+        "hindi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "hinglish": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "tamil": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "telugu": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "bengali": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "marathi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "kannada": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "malayalam": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "gujarati": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "punjabi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "indian_english": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        }
+      },
+      "errors": [
+        {
+          "id": "barge-005",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 181,
+          "reason": null
+        },
+        {
+          "id": "barge-006",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "haan",
+          "sound_ms": 179,
+          "reason": null
+        },
+        {
+          "id": "barge-007",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "haan haan",
+          "sound_ms": 245,
+          "reason": null
+        },
+        {
+          "id": "barge-008",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "ji",
+          "sound_ms": 120,
+          "reason": null
+        },
+        {
+          "id": "barge-009",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 193,
+          "reason": null
+        },
+        {
+          "id": "barge-010",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "theek",
+          "sound_ms": 119,
+          "reason": null
+        },
+        {
+          "id": "barge-011",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "sahi",
+          "sound_ms": 189,
+          "reason": null
+        },
+        {
+          "id": "barge-012",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "हाँ",
+          "sound_ms": 218,
+          "reason": null
+        },
+        {
+          "id": "barge-013",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "जी",
+          "sound_ms": 129,
+          "reason": null
+        },
+        {
+          "id": "barge-014",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "अच्छा",
+          "sound_ms": 183,
+          "reason": null
+        },
+        {
+          "id": "barge-025",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 116,
+          "reason": null
+        },
+        {
+          "id": "barge-026",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "haan",
+          "sound_ms": 171,
+          "reason": null
+        },
+        {
+          "id": "barge-027",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "ok",
+          "sound_ms": 164,
+          "reason": null
+        },
+        {
+          "id": "barge-028",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "okay",
+          "sound_ms": 202,
+          "reason": null
+        },
+        {
+          "id": "barge-029",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "right",
+          "sound_ms": 219,
+          "reason": null
+        },
+        {
+          "id": "barge-030",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "haan haan",
+          "sound_ms": 193,
+          "reason": null
+        },
+        {
+          "id": "barge-031",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 226,
+          "reason": null
+        },
+        {
+          "id": "barge-032",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "theek hai",
+          "sound_ms": 191,
+          "reason": null
+        },
+        {
+          "id": "barge-042",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "aama",
+          "sound_ms": 150,
+          "reason": null
+        },
+        {
+          "id": "barge-043",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "seri",
+          "sound_ms": 154,
+          "reason": null
+        },
+        {
+          "id": "barge-044",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 132,
+          "reason": null
+        },
+        {
+          "id": "barge-045",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "ஆமா",
+          "sound_ms": 162,
+          "reason": null
+        },
+        {
+          "id": "barge-046",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "சரி",
+          "sound_ms": 191,
+          "reason": null
+        },
+        {
+          "id": "barge-047",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "aama aama",
+          "sound_ms": 194,
+          "reason": null
+        },
+        {
+          "id": "barge-057",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "avunu",
+          "sound_ms": 227,
+          "reason": null
+        },
+        {
+          "id": "barge-058",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "sare",
+          "sound_ms": 132,
+          "reason": null
+        },
+        {
+          "id": "barge-059",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 129,
+          "reason": null
+        },
+        {
+          "id": "barge-060",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "అవును",
+          "sound_ms": 116,
+          "reason": null
+        },
+        {
+          "id": "barge-061",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "సరే",
+          "sound_ms": 139,
+          "reason": null
+        },
+        {
+          "id": "barge-062",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "avunu avunu",
+          "sound_ms": 224,
+          "reason": null
+        },
+        {
+          "id": "barge-072",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "hyan",
+          "sound_ms": 152,
+          "reason": null
+        },
+        {
+          "id": "barge-073",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 180,
+          "reason": null
+        },
+        {
+          "id": "barge-074",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 159,
+          "reason": null
+        },
+        {
+          "id": "barge-075",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "হ্যাঁ",
+          "sound_ms": 228,
+          "reason": null
+        },
+        {
+          "id": "barge-076",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "আচ্ছা",
+          "sound_ms": 198,
+          "reason": null
+        },
+        {
+          "id": "barge-077",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "thik",
+          "sound_ms": 172,
+          "reason": null
+        },
+        {
+          "id": "barge-087",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "ho",
+          "sound_ms": 179,
+          "reason": null
+        },
+        {
+          "id": "barge-088",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "ho ho",
+          "sound_ms": 202,
+          "reason": null
+        },
+        {
+          "id": "barge-089",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "bara",
+          "sound_ms": 182,
+          "reason": null
+        },
+        {
+          "id": "barge-090",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 230,
+          "reason": null
+        },
+        {
+          "id": "barge-091",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "हो",
+          "sound_ms": 160,
+          "reason": null
+        },
+        {
+          "id": "barge-092",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "बरं",
+          "sound_ms": 140,
+          "reason": null
+        },
+        {
+          "id": "barge-102",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "haudu",
+          "sound_ms": 155,
+          "reason": null
+        },
+        {
+          "id": "barge-103",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "sari",
+          "sound_ms": 133,
+          "reason": null
+        },
+        {
+          "id": "barge-104",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 195,
+          "reason": null
+        },
+        {
+          "id": "barge-105",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "ಹೌದು",
+          "sound_ms": 162,
+          "reason": null
+        },
+        {
+          "id": "barge-106",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "ಸರಿ",
+          "sound_ms": 153,
+          "reason": null
+        },
+        {
+          "id": "barge-116",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "athe",
+          "sound_ms": 185,
+          "reason": null
+        },
+        {
+          "id": "barge-117",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "sheri",
+          "sound_ms": 117,
+          "reason": null
+        },
+        {
+          "id": "barge-118",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 194,
+          "reason": null
+        },
+        {
+          "id": "barge-119",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "അതെ",
+          "sound_ms": 221,
+          "reason": null
+        },
+        {
+          "id": "barge-120",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "ശരി",
+          "sound_ms": 128,
+          "reason": null
+        },
+        {
+          "id": "barge-130",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "haa",
+          "sound_ms": 226,
+          "reason": null
+        },
+        {
+          "id": "barge-131",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "haa haa",
+          "sound_ms": 211,
+          "reason": null
+        },
+        {
+          "id": "barge-132",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "saras",
+          "sound_ms": 204,
+          "reason": null
+        },
+        {
+          "id": "barge-133",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 142,
+          "reason": null
+        },
+        {
+          "id": "barge-134",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "હા",
+          "sound_ms": 186,
+          "reason": null
+        },
+        {
+          "id": "barge-135",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "બરાબર",
+          "sound_ms": 227,
+          "reason": null
+        },
+        {
+          "id": "barge-145",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "haanji",
+          "sound_ms": 215,
+          "reason": null
+        },
+        {
+          "id": "barge-146",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "haan",
+          "sound_ms": 138,
+          "reason": null
+        },
+        {
+          "id": "barge-147",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 128,
+          "reason": null
+        },
+        {
+          "id": "barge-148",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 136,
+          "reason": null
+        },
+        {
+          "id": "barge-149",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "ਹਾਂਜੀ",
+          "sound_ms": 115,
+          "reason": null
+        },
+        {
+          "id": "barge-150",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "ਠੀਕ",
+          "sound_ms": 217,
+          "reason": null
+        },
+        {
+          "id": "barge-161",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 140,
+          "reason": null
+        },
+        {
+          "id": "barge-162",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "ok",
+          "sound_ms": 176,
+          "reason": null
+        },
+        {
+          "id": "barge-163",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "okay",
+          "sound_ms": 226,
+          "reason": null
+        },
+        {
+          "id": "barge-164",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "right",
+          "sound_ms": 151,
+          "reason": null
+        },
+        {
+          "id": "barge-165",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "yes",
+          "sound_ms": 143,
+          "reason": null
+        },
+        {
+          "id": "barge-166",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "yeah",
+          "sound_ms": 209,
+          "reason": null
+        },
+        {
+          "id": "barge-167",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "mm hmm",
+          "sound_ms": 275,
+          "reason": null
+        },
+        {
+          "id": "barge-173",
+          "language": "hindi",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 422,
+          "reason": null
+        },
+        {
+          "id": "barge-175",
+          "language": "hindi",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 111,
+          "reason": null
+        },
+        {
+          "id": "barge-176",
+          "language": "hinglish",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 455,
+          "reason": null
+        },
+        {
+          "id": "barge-178",
+          "language": "hinglish",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 106,
+          "reason": null
+        },
+        {
+          "id": "barge-179",
+          "language": "tamil",
+          "category": "stress_long_backchannel",
+          "text": "seri seri",
+          "sound_ms": 417,
+          "reason": null
+        },
+        {
+          "id": "barge-182",
+          "language": "telugu",
+          "category": "stress_long_backchannel",
+          "text": "sare sare",
+          "sound_ms": 446,
+          "reason": null
+        },
+        {
+          "id": "barge-185",
+          "language": "bengali",
+          "category": "stress_long_backchannel",
+          "text": "accha accha",
+          "sound_ms": 427,
+          "reason": null
+        },
+        {
+          "id": "barge-188",
+          "language": "marathi",
+          "category": "stress_long_backchannel",
+          "text": "ho ho ho ho",
+          "sound_ms": 454,
+          "reason": null
+        },
+        {
+          "id": "barge-191",
+          "language": "kannada",
+          "category": "stress_long_backchannel",
+          "text": "sari sari",
+          "sound_ms": 326,
+          "reason": null
+        },
+        {
+          "id": "barge-193",
+          "language": "kannada",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": null
+        },
+        {
+          "id": "barge-194",
+          "language": "malayalam",
+          "category": "stress_long_backchannel",
+          "text": "sheri sheri",
+          "sound_ms": 454,
+          "reason": null
+        },
+        {
+          "id": "barge-197",
+          "language": "gujarati",
+          "category": "stress_long_backchannel",
+          "text": "haa haa haa haa",
+          "sound_ms": 424,
+          "reason": null
+        },
+        {
+          "id": "barge-199",
+          "language": "gujarati",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 105,
+          "reason": null
+        },
+        {
+          "id": "barge-200",
+          "language": "punjabi",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 450,
+          "reason": null
+        },
+        {
+          "id": "barge-203",
+          "language": "indian_english",
+          "category": "stress_long_backchannel",
+          "text": "ok ok",
+          "sound_ms": 432,
+          "reason": null
+        },
+        {
+          "id": "barge-205",
+          "language": "indian_english",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": null
+        }
+      ]
+    },
+    "Industry standard B: transcript-gated barge-in": {
+      "cases": 206,
+      "interruptions": 47,
+      "backchannels": 71,
+      "noise_bursts": 55,
+      "true_interruption_recall_pct": 100.0,
+      "false_interruption_backchannel_pct": 0.0,
+      "false_interruption_noise_pct": 0.0,
+      "median_cancel_latency_ms": 418.97,
+      "p95_cancel_latency_ms": 511.08,
+      "median_soft_duck_latency_ms": null,
+      "software_cancel_ms": 0.128,
+      "cpu_us_per_frame": 1.23,
+      "stress_long_backchannel_false_interruption_pct": 18.18,
+      "stress_dropped_transcript_recall_pct": 0.0,
+      "stress_voiced_short_noise_false_interruption_pct": 0.0,
+      "per_language": {
+        "hindi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "hinglish": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "tamil": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "telugu": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "bengali": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "marathi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "kannada": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "malayalam": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "gujarati": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "punjabi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "indian_english": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        }
+      },
+      "errors": [
+        {
+          "id": "barge-174",
+          "language": "hindi",
+          "category": "stress_dropped_transcript",
+          "text": "Ruko",
+          "sound_ms": 216,
+          "reason": null
+        },
+        {
+          "id": "barge-177",
+          "language": "hinglish",
+          "category": "stress_dropped_transcript",
+          "text": "Wait, stop",
+          "sound_ms": 235,
+          "reason": null
+        },
+        {
+          "id": "barge-180",
+          "language": "tamil",
+          "category": "stress_dropped_transcript",
+          "text": "Nillu",
+          "sound_ms": 170,
+          "reason": null
+        },
+        {
+          "id": "barge-183",
+          "language": "telugu",
+          "category": "stress_dropped_transcript",
+          "text": "Aagu",
+          "sound_ms": 214,
+          "reason": null
+        },
+        {
+          "id": "barge-186",
+          "language": "bengali",
+          "category": "stress_dropped_transcript",
+          "text": "Thamo",
+          "sound_ms": 182,
+          "reason": null
+        },
+        {
+          "id": "barge-188",
+          "language": "marathi",
+          "category": "stress_long_backchannel",
+          "text": "ho ho ho ho",
+          "sound_ms": 454,
+          "reason": null
+        },
+        {
+          "id": "barge-189",
+          "language": "marathi",
+          "category": "stress_dropped_transcript",
+          "text": "Thamba",
+          "sound_ms": 181,
+          "reason": null
+        },
+        {
+          "id": "barge-192",
+          "language": "kannada",
+          "category": "stress_dropped_transcript",
+          "text": "Nillisi",
+          "sound_ms": 208,
+          "reason": null
+        },
+        {
+          "id": "barge-195",
+          "language": "malayalam",
+          "category": "stress_dropped_transcript",
+          "text": "Nilkku",
+          "sound_ms": 227,
+          "reason": null
+        },
+        {
+          "id": "barge-197",
+          "language": "gujarati",
+          "category": "stress_long_backchannel",
+          "text": "haa haa haa haa",
+          "sound_ms": 424,
+          "reason": null
+        },
+        {
+          "id": "barge-198",
+          "language": "gujarati",
+          "category": "stress_dropped_transcript",
+          "text": "Ubha raho",
+          "sound_ms": 255,
+          "reason": null
+        },
+        {
+          "id": "barge-201",
+          "language": "punjabi",
+          "category": "stress_dropped_transcript",
+          "text": "Ruko",
+          "sound_ms": 240,
+          "reason": null
+        },
+        {
+          "id": "barge-204",
+          "language": "indian_english",
+          "category": "stress_dropped_transcript",
+          "text": "Wait, stop",
+          "sound_ms": 257,
+          "reason": null
+        }
+      ]
+    },
+    "VaaniStream v8 current barge-in": {
+      "cases": 206,
+      "interruptions": 47,
+      "backchannels": 71,
+      "noise_bursts": 55,
+      "true_interruption_recall_pct": 100.0,
+      "false_interruption_backchannel_pct": 100.0,
+      "false_interruption_noise_pct": 23.64,
+      "median_cancel_latency_ms": 80.13,
+      "p95_cancel_latency_ms": 80.13,
+      "median_soft_duck_latency_ms": null,
+      "software_cancel_ms": 0.128,
+      "cpu_us_per_frame": 12.16,
+      "stress_long_backchannel_false_interruption_pct": 100.0,
+      "stress_dropped_transcript_recall_pct": 100.0,
+      "stress_voiced_short_noise_false_interruption_pct": 100.0,
+      "per_language": {
+        "hindi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 40.0
+        },
+        "hinglish": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        },
+        "tamil": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 40.0
+        },
+        "telugu": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        },
+        "bengali": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        },
+        "marathi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        },
+        "kannada": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        },
+        "malayalam": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        },
+        "gujarati": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 40.0
+        },
+        "punjabi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 0.0
+        },
+        "indian_english": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 100.0,
+          "noise_false_pct": 20.0
+        }
+      },
+      "errors": [
+        {
+          "id": "barge-005",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 181,
+          "reason": null
+        },
+        {
+          "id": "barge-006",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "haan",
+          "sound_ms": 179,
+          "reason": null
+        },
+        {
+          "id": "barge-007",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "haan haan",
+          "sound_ms": 245,
+          "reason": null
+        },
+        {
+          "id": "barge-008",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "ji",
+          "sound_ms": 120,
+          "reason": null
+        },
+        {
+          "id": "barge-009",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 193,
+          "reason": null
+        },
+        {
+          "id": "barge-010",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "theek",
+          "sound_ms": 119,
+          "reason": null
+        },
+        {
+          "id": "barge-011",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "sahi",
+          "sound_ms": 189,
+          "reason": null
+        },
+        {
+          "id": "barge-012",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "हाँ",
+          "sound_ms": 218,
+          "reason": null
+        },
+        {
+          "id": "barge-013",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "जी",
+          "sound_ms": 129,
+          "reason": null
+        },
+        {
+          "id": "barge-014",
+          "language": "hindi",
+          "category": "backchannel",
+          "text": "अच्छा",
+          "sound_ms": 183,
+          "reason": null
+        },
+        {
+          "id": "barge-015",
+          "language": "hindi",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 106,
+          "reason": null
+        },
+        {
+          "id": "barge-019",
+          "language": "hindi",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 75,
+          "reason": null
+        },
+        {
+          "id": "barge-025",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 116,
+          "reason": null
+        },
+        {
+          "id": "barge-026",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "haan",
+          "sound_ms": 171,
+          "reason": null
+        },
+        {
+          "id": "barge-027",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "ok",
+          "sound_ms": 164,
+          "reason": null
+        },
+        {
+          "id": "barge-028",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "okay",
+          "sound_ms": 202,
+          "reason": null
+        },
+        {
+          "id": "barge-029",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "right",
+          "sound_ms": 219,
+          "reason": null
+        },
+        {
+          "id": "barge-030",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "haan haan",
+          "sound_ms": 193,
+          "reason": null
+        },
+        {
+          "id": "barge-031",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 226,
+          "reason": null
+        },
+        {
+          "id": "barge-032",
+          "language": "hinglish",
+          "category": "backchannel",
+          "text": "theek hai",
+          "sound_ms": 191,
+          "reason": null
+        },
+        {
+          "id": "barge-036",
+          "language": "hinglish",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 82,
+          "reason": null
+        },
+        {
+          "id": "barge-042",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "aama",
+          "sound_ms": 150,
+          "reason": null
+        },
+        {
+          "id": "barge-043",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "seri",
+          "sound_ms": 154,
+          "reason": null
+        },
+        {
+          "id": "barge-044",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 132,
+          "reason": null
+        },
+        {
+          "id": "barge-045",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "ஆமா",
+          "sound_ms": 162,
+          "reason": null
+        },
+        {
+          "id": "barge-046",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "சரி",
+          "sound_ms": 191,
+          "reason": null
+        },
+        {
+          "id": "barge-047",
+          "language": "tamil",
+          "category": "backchannel",
+          "text": "aama aama",
+          "sound_ms": 194,
+          "reason": null
+        },
+        {
+          "id": "barge-048",
+          "language": "tamil",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 90,
+          "reason": null
+        },
+        {
+          "id": "barge-052",
+          "language": "tamil",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": null
+        },
+        {
+          "id": "barge-057",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "avunu",
+          "sound_ms": 227,
+          "reason": null
+        },
+        {
+          "id": "barge-058",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "sare",
+          "sound_ms": 132,
+          "reason": null
+        },
+        {
+          "id": "barge-059",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 129,
+          "reason": null
+        },
+        {
+          "id": "barge-060",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "అవును",
+          "sound_ms": 116,
+          "reason": null
+        },
+        {
+          "id": "barge-061",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "సరే",
+          "sound_ms": 139,
+          "reason": null
+        },
+        {
+          "id": "barge-062",
+          "language": "telugu",
+          "category": "backchannel",
+          "text": "avunu avunu",
+          "sound_ms": 224,
+          "reason": null
+        },
+        {
+          "id": "barge-067",
+          "language": "telugu",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 84,
+          "reason": null
+        },
+        {
+          "id": "barge-072",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "hyan",
+          "sound_ms": 152,
+          "reason": null
+        },
+        {
+          "id": "barge-073",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 180,
+          "reason": null
+        },
+        {
+          "id": "barge-074",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 159,
+          "reason": null
+        },
+        {
+          "id": "barge-075",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "হ্যাঁ",
+          "sound_ms": 228,
+          "reason": null
+        },
+        {
+          "id": "barge-076",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "আচ্ছা",
+          "sound_ms": 198,
+          "reason": null
+        },
+        {
+          "id": "barge-077",
+          "language": "bengali",
+          "category": "backchannel",
+          "text": "thik",
+          "sound_ms": 172,
+          "reason": null
+        },
+        {
+          "id": "barge-078",
+          "language": "bengali",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 74,
+          "reason": null
+        },
+        {
+          "id": "barge-087",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "ho",
+          "sound_ms": 179,
+          "reason": null
+        },
+        {
+          "id": "barge-088",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "ho ho",
+          "sound_ms": 202,
+          "reason": null
+        },
+        {
+          "id": "barge-089",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "bara",
+          "sound_ms": 182,
+          "reason": null
+        },
+        {
+          "id": "barge-090",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 230,
+          "reason": null
+        },
+        {
+          "id": "barge-091",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "हो",
+          "sound_ms": 160,
+          "reason": null
+        },
+        {
+          "id": "barge-092",
+          "language": "marathi",
+          "category": "backchannel",
+          "text": "बरं",
+          "sound_ms": 140,
+          "reason": null
+        },
+        {
+          "id": "barge-093",
+          "language": "marathi",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 100,
+          "reason": null
+        },
+        {
+          "id": "barge-102",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "haudu",
+          "sound_ms": 155,
+          "reason": null
+        },
+        {
+          "id": "barge-103",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "sari",
+          "sound_ms": 133,
+          "reason": null
+        },
+        {
+          "id": "barge-104",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 195,
+          "reason": null
+        },
+        {
+          "id": "barge-105",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "ಹೌದು",
+          "sound_ms": 162,
+          "reason": null
+        },
+        {
+          "id": "barge-106",
+          "language": "kannada",
+          "category": "backchannel",
+          "text": "ಸರಿ",
+          "sound_ms": 153,
+          "reason": null
+        },
+        {
+          "id": "barge-107",
+          "language": "kannada",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 89,
+          "reason": null
+        },
+        {
+          "id": "barge-116",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "athe",
+          "sound_ms": 185,
+          "reason": null
+        },
+        {
+          "id": "barge-117",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "sheri",
+          "sound_ms": 117,
+          "reason": null
+        },
+        {
+          "id": "barge-118",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 194,
+          "reason": null
+        },
+        {
+          "id": "barge-119",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "അതെ",
+          "sound_ms": 221,
+          "reason": null
+        },
+        {
+          "id": "barge-120",
+          "language": "malayalam",
+          "category": "backchannel",
+          "text": "ശരി",
+          "sound_ms": 128,
+          "reason": null
+        },
+        {
+          "id": "barge-124",
+          "language": "malayalam",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 69,
+          "reason": null
+        },
+        {
+          "id": "barge-130",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "haa",
+          "sound_ms": 226,
+          "reason": null
+        },
+        {
+          "id": "barge-131",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "haa haa",
+          "sound_ms": 211,
+          "reason": null
+        },
+        {
+          "id": "barge-132",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "saras",
+          "sound_ms": 204,
+          "reason": null
+        },
+        {
+          "id": "barge-133",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 142,
+          "reason": null
+        },
+        {
+          "id": "barge-134",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "હા",
+          "sound_ms": 186,
+          "reason": null
+        },
+        {
+          "id": "barge-135",
+          "language": "gujarati",
+          "category": "backchannel",
+          "text": "બરાબર",
+          "sound_ms": 227,
+          "reason": null
+        },
+        {
+          "id": "barge-139",
+          "language": "gujarati",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 114,
+          "reason": null
+        },
+        {
+          "id": "barge-140",
+          "language": "gujarati",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 76,
+          "reason": null
+        },
+        {
+          "id": "barge-145",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "haanji",
+          "sound_ms": 215,
+          "reason": null
+        },
+        {
+          "id": "barge-146",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "haan",
+          "sound_ms": 138,
+          "reason": null
+        },
+        {
+          "id": "barge-147",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "accha",
+          "sound_ms": 128,
+          "reason": null
+        },
+        {
+          "id": "barge-148",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 136,
+          "reason": null
+        },
+        {
+          "id": "barge-149",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "ਹਾਂਜੀ",
+          "sound_ms": 115,
+          "reason": null
+        },
+        {
+          "id": "barge-150",
+          "language": "punjabi",
+          "category": "backchannel",
+          "text": "ਠੀਕ",
+          "sound_ms": 217,
+          "reason": null
+        },
+        {
+          "id": "barge-161",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "hmm",
+          "sound_ms": 140,
+          "reason": null
+        },
+        {
+          "id": "barge-162",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "ok",
+          "sound_ms": 176,
+          "reason": null
+        },
+        {
+          "id": "barge-163",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "okay",
+          "sound_ms": 226,
+          "reason": null
+        },
+        {
+          "id": "barge-164",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "right",
+          "sound_ms": 151,
+          "reason": null
+        },
+        {
+          "id": "barge-165",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "yes",
+          "sound_ms": 143,
+          "reason": null
+        },
+        {
+          "id": "barge-166",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "yeah",
+          "sound_ms": 209,
+          "reason": null
+        },
+        {
+          "id": "barge-167",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "mm hmm",
+          "sound_ms": 275,
+          "reason": null
+        },
+        {
+          "id": "barge-168",
+          "language": "indian_english",
+          "category": "noise",
+          "text": "",
+          "sound_ms": 82,
+          "reason": null
+        },
+        {
+          "id": "barge-173",
+          "language": "hindi",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 422,
+          "reason": null
+        },
+        {
+          "id": "barge-175",
+          "language": "hindi",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 111,
+          "reason": null
+        },
+        {
+          "id": "barge-176",
+          "language": "hinglish",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 455,
+          "reason": null
+        },
+        {
+          "id": "barge-178",
+          "language": "hinglish",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 106,
+          "reason": null
+        },
+        {
+          "id": "barge-179",
+          "language": "tamil",
+          "category": "stress_long_backchannel",
+          "text": "seri seri",
+          "sound_ms": 417,
+          "reason": null
+        },
+        {
+          "id": "barge-181",
+          "language": "tamil",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 99,
+          "reason": null
+        },
+        {
+          "id": "barge-182",
+          "language": "telugu",
+          "category": "stress_long_backchannel",
+          "text": "sare sare",
+          "sound_ms": 446,
+          "reason": null
+        },
+        {
+          "id": "barge-184",
+          "language": "telugu",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 98,
+          "reason": null
+        },
+        {
+          "id": "barge-185",
+          "language": "bengali",
+          "category": "stress_long_backchannel",
+          "text": "accha accha",
+          "sound_ms": 427,
+          "reason": null
+        },
+        {
+          "id": "barge-187",
+          "language": "bengali",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 94,
+          "reason": null
+        },
+        {
+          "id": "barge-188",
+          "language": "marathi",
+          "category": "stress_long_backchannel",
+          "text": "ho ho ho ho",
+          "sound_ms": 454,
+          "reason": null
+        },
+        {
+          "id": "barge-190",
+          "language": "marathi",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 101,
+          "reason": null
+        },
+        {
+          "id": "barge-191",
+          "language": "kannada",
+          "category": "stress_long_backchannel",
+          "text": "sari sari",
+          "sound_ms": 326,
+          "reason": null
+        },
+        {
+          "id": "barge-193",
+          "language": "kannada",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": null
+        },
+        {
+          "id": "barge-194",
+          "language": "malayalam",
+          "category": "stress_long_backchannel",
+          "text": "sheri sheri",
+          "sound_ms": 454,
+          "reason": null
+        },
+        {
+          "id": "barge-196",
+          "language": "malayalam",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 94,
+          "reason": null
+        },
+        {
+          "id": "barge-197",
+          "language": "gujarati",
+          "category": "stress_long_backchannel",
+          "text": "haa haa haa haa",
+          "sound_ms": 424,
+          "reason": null
+        },
+        {
+          "id": "barge-199",
+          "language": "gujarati",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 105,
+          "reason": null
+        },
+        {
+          "id": "barge-200",
+          "language": "punjabi",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 450,
+          "reason": null
+        },
+        {
+          "id": "barge-202",
+          "language": "punjabi",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 91,
+          "reason": null
+        },
+        {
+          "id": "barge-203",
+          "language": "indian_english",
+          "category": "stress_long_backchannel",
+          "text": "ok ok",
+          "sound_ms": 432,
+          "reason": null
+        },
+        {
+          "id": "barge-205",
+          "language": "indian_english",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": null
+        }
+      ]
+    },
+    "VaaniStream upgraded backchannel-aware barge-in": {
+      "cases": 206,
+      "interruptions": 47,
+      "backchannels": 71,
+      "noise_bursts": 55,
+      "true_interruption_recall_pct": 100.0,
+      "false_interruption_backchannel_pct": 1.41,
+      "false_interruption_noise_pct": 0.0,
+      "median_cancel_latency_ms": 280.13,
+      "p95_cancel_latency_ms": 367.57,
+      "median_soft_duck_latency_ms": 20.0,
+      "software_cancel_ms": 0.128,
+      "cpu_us_per_frame": 12.21,
+      "stress_long_backchannel_false_interruption_pct": 100.0,
+      "stress_dropped_transcript_recall_pct": 100.0,
+      "stress_voiced_short_noise_false_interruption_pct": 45.45,
+      "per_language": {
+        "hindi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "hinglish": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "tamil": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "telugu": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "bengali": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "marathi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "kannada": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "malayalam": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "gujarati": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "punjabi": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 0.0,
+          "noise_false_pct": 0.0
+        },
+        "indian_english": {
+          "recall_pct": 100.0,
+          "backchannel_false_pct": 14.29,
+          "noise_false_pct": 0.0
+        }
+      },
+      "errors": [
+        {
+          "id": "barge-167",
+          "language": "indian_english",
+          "category": "backchannel",
+          "text": "mm hmm",
+          "sound_ms": 275,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-173",
+          "language": "hindi",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 422,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-175",
+          "language": "hindi",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 111,
+          "reason": "short-burst-timeout"
+        },
+        {
+          "id": "barge-176",
+          "language": "hinglish",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 455,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-178",
+          "language": "hinglish",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 106,
+          "reason": "short-burst-timeout"
+        },
+        {
+          "id": "barge-179",
+          "language": "tamil",
+          "category": "stress_long_backchannel",
+          "text": "seri seri",
+          "sound_ms": 417,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-182",
+          "language": "telugu",
+          "category": "stress_long_backchannel",
+          "text": "sare sare",
+          "sound_ms": 446,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-185",
+          "language": "bengali",
+          "category": "stress_long_backchannel",
+          "text": "accha accha",
+          "sound_ms": 427,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-188",
+          "language": "marathi",
+          "category": "stress_long_backchannel",
+          "text": "ho ho ho ho",
+          "sound_ms": 454,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-191",
+          "language": "kannada",
+          "category": "stress_long_backchannel",
+          "text": "sari sari",
+          "sound_ms": 326,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-193",
+          "language": "kannada",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": "short-burst-timeout"
+        },
+        {
+          "id": "barge-194",
+          "language": "malayalam",
+          "category": "stress_long_backchannel",
+          "text": "sheri sheri",
+          "sound_ms": 454,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-197",
+          "language": "gujarati",
+          "category": "stress_long_backchannel",
+          "text": "haa haa haa haa",
+          "sound_ms": 424,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-199",
+          "language": "gujarati",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 105,
+          "reason": "short-burst-timeout"
+        },
+        {
+          "id": "barge-200",
+          "language": "punjabi",
+          "category": "stress_long_backchannel",
+          "text": "haan haan",
+          "sound_ms": 450,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-203",
+          "language": "indian_english",
+          "category": "stress_long_backchannel",
+          "text": "ok ok",
+          "sound_ms": 432,
+          "reason": "sustained-speech"
+        },
+        {
+          "id": "barge-205",
+          "language": "indian_english",
+          "category": "stress_voiced_short_noise",
+          "text": "",
+          "sound_ms": 112,
+          "reason": "short-burst-timeout"
+        }
+      ]
+    }
+  }
+}

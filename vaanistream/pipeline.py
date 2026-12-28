@@ -1,4 +1,4 @@
-"""Naive sequential and VaaniStream v1-v8 voice pipelines."""
+"""Naive sequential and VaaniStream v1-v10 voice pipelines."""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ import numpy as np
 
 from vaanistream.audio import speech_pause_pcm, tone_wav_bytes
 from vaanistream.chunker import AdaptiveChunker, ClauseChunker, MicroChunker, split_clauses
+from vaanistream.barge_in import BackchannelAwareBargeIn
+from vaanistream.prosody_chunker import ProsodyChunker
+from vaanistream.turn_detector_v2 import default_detector_v2
 from vaanistream.eot_fastpath import score_eot_fastpath
 from vaanistream.clients import SarvamClients
 from vaanistream.config import (
@@ -34,6 +37,11 @@ from vaanistream.prism_eot import PrismEndOfTurn, heuristic_decision, language_c
 from vaanistream.prompts import PROMPTS
 from vaanistream.telemetry import TurnTelemetry
 from vaanistream.vad import LocalVad
+from vaanistream.neural_vad_runtime import (
+    NeuralStreamingVad,
+    build_voice_activity_detector,
+    signal_frame_decisions,
+)
 
 log = logging.getLogger("vaanistream.pipeline")
 
@@ -51,6 +59,8 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V6 = "vaanistream_v6"
     VAANISTREAM_V7 = "vaanistream_v7"
     VAANISTREAM_V8 = "vaanistream_v8"
+    VAANISTREAM_V9 = "vaanistream_v9"
+    VAANISTREAM_V10 = "vaanistream_v10"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -60,6 +70,10 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v10":
+            return cls.VAANISTREAM_V10
+        if canonical == "vaanistream_v9":
+            return cls.VAANISTREAM_V9
         if canonical == "vaanistream_v8":
             return cls.VAANISTREAM_V8
         if canonical == "vaanistream_v7":
@@ -77,6 +91,139 @@ class PipelineMode(str, Enum):
         return cls.VAANISTREAM_V1
 
 
+_INDIC_DIGITS = set("०१२३४५६७८९০১২৩৪৫৬৭৮৯૦૧૨૩૪૫૬૭૮૯୦୧୨୩୪୫୬୭୮୯௦௧௨௩௪௫௬௭௮௯౦౧౨౩౪౫౬౭౮౯೦೧೨೩೪೫೬೭೮೯൦൧൨൩൪൫൬൭൮൯")
+
+# Telugu "ante" (that is...) is a hesitation filler, but Saaras sometimes writes it
+# as "అంతే" ("that is all"), which reads like a finished statement.
+_SAARAS_ANTE_FORMS = {"అంతే", "అంతేనా", "anthe"}
+
+# Words that show a short clause already has its verb, question or request, so a
+# trailing full stop really does end the turn.
+_SHORT_COMPLETE_MARKERS = {
+    "hai", "hain", "ho", "hun", "tha", "thi", "kya", "karo", "kar", "do", "batao", "bataiye",
+    "chahiye", "milega", "milegi", "haan", "nahi", "nahin", "theek", "ok", "okay", "yes", "no",
+    "please", "thanks", "dhanyavaad", "shukriya", "stop", "ruko", "cancel", "book",
+    "है", "हैं", "हो", "हूँ", "था", "थी", "क्या", "करो", "दो", "बताओ", "बताइए", "चाहिए",
+    "मिलेगा", "मिलेगी", "हाँ", "हां", "नहीं", "ठीक", "धन्यवाद", "शुक्रिया",
+    "ஆம்", "இல்லை", "வேண்டும்", "சொல்லுங்க", "பண்ணுங்க",
+    "అవును", "కాదు", "కావాలి", "చెప్పండి", "చేయండి", "ఉంది", "ఏంటి",
+    "ಹೌದು", "ಇಲ್ಲ", "ಬೇಕು", "ಹೇಳಿ", "ಮಾಡಿ",
+    "হ্যাঁ", "না", "চাই", "বলুন", "করুন", "লাগবে",
+    "आहे", "नाही", "पाहिजे", "सांगा", "करा",
+    "છે", "નથી", "જોઈએ", "કરો", "કહો",
+    "ആണ്", "അല്ല", "വേണം", "പറയൂ",
+    "ਹੈ", "ਨਹੀਂ", "ਚਾਹੀਦਾ", "ਦੱਸੋ", "ਕਰੋ",
+    "ଅଛି", "ନାହିଁ", "ଦରକାର", "କୁହନ୍ତୁ",
+}
+
+
+def dropped_filler_hesitation(text: str) -> str | None:
+    """Detect the Saaras pattern that made v9 answer unfinished hesitations.
+
+    On live Indian-language hesitation clips Saaras drops the trailing filler
+    ("wait", "mhanje", "athu") and writes a full stop instead, so a mid-thought
+    noun phrase such as "order status." looks like a finished sentence. It also
+    sometimes renders Telugu "ante..." as "అంతే.".
+    """
+    import re as _re
+    import unicodedata as _ud
+
+    raw = _ud.normalize("NFKC", text or "").strip()
+    if not raw or raw.endswith(("?", "...", "…")):
+        return None
+    words = [w.strip('".,?!।;:()') for w in raw.lower().split()]
+    words = [w for w in words if w]
+    if not words:
+        return None
+    if words[-1] in _SAARAS_ANTE_FORMS and len(words) >= 2:
+        return "saaras-ante-final"
+    if not raw.endswith((".", "।")):
+        return None
+    if len(words) > 3:
+        return None
+    if any(w in _SHORT_COMPLETE_MARKERS for w in words):
+        return None
+    if any(ch.isdigit() or ch in _INDIC_DIGITS for ch in raw):
+        return None
+    return "saaras-dropped-filler-fragment"
+
+
+# v10 adds the 91.10 KB v3 neural voice activity detector on top of the v9 stack.
+NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10}
+# v9 and v10 share the local turn detector v2, prosody chunker and backchannel-aware barge-in.
+LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10}
+PREFILL_MODES = {
+    PipelineMode.VAANISTREAM_V6,
+    PipelineMode.VAANISTREAM_V7,
+    PipelineMode.VAANISTREAM_V8,
+    PipelineMode.VAANISTREAM_V9,
+    PipelineMode.VAANISTREAM_V10,
+}
+STREAM_STT_MODES = {
+    PipelineMode.VAANISTREAM_V7,
+    PipelineMode.VAANISTREAM_V8,
+    PipelineMode.VAANISTREAM_V9,
+    PipelineMode.VAANISTREAM_V10,
+}
+SMALL_FRAME_STT_MODES = {
+    PipelineMode.VAANISTREAM_V8,
+    PipelineMode.VAANISTREAM_V9,
+    PipelineMode.VAANISTREAM_V10,
+}
+SHORT_PAUSE_VAD_MODES = {
+    PipelineMode.VAANISTREAM_V5,
+    PipelineMode.VAANISTREAM_V6,
+    PipelineMode.VAANISTREAM_V7,
+    PipelineMode.VAANISTREAM_V8,
+    PipelineMode.VAANISTREAM_V9,
+    PipelineMode.VAANISTREAM_V10,
+}
+WS_TTS_MODES = SHORT_PAUSE_VAD_MODES
+
+
+def script_family(text: str) -> str:
+    """'latin' or 'indic' by majority of letters; 'other' when there are no letters."""
+    latin = 0
+    indic = 0
+    for ch in text or "":
+        code = ord(ch)
+        # Count Indic vowel signs and virama too: they are not alphabetic but
+        # clearly mark native-script text in code-mixed transcripts.
+        if 0x0900 <= code <= 0x0DFF:
+            indic += 1
+        elif ch.isalpha() and code < 0x0250:
+            latin += 1
+    if latin == 0 and indic == 0:
+        return "other"
+    return "indic" if indic > 0 and indic * 2 >= latin else "latin"
+
+
+def shares_code_mixed_terms(partial: str, final: str) -> bool:
+    """True when a drifted prefix and the final transcript share an English term or number.
+
+    Code-mixed Saaras output can be mostly Latin ("order status.",
+    "നാളെ morning bus.") even though the speaker used an Indian language.
+    A shared English word or digit shows it is the same utterance.
+    """
+    import re as _re
+
+    def terms(text: str) -> set[str]:
+        return {w for w in _re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) >= 2}
+
+    return bool(terms(partial) & terms(final))
+
+
+def cross_script_prefix(partial: str, final: str) -> bool:
+    """True when the speculative prefix is romanized and the final transcript is in an Indic script.
+
+    Saaras writes Indian-language speech in the native script, so a romanized
+    pre-silence hint can never match the final transcript character by character.
+    v9 treated that as prefix drift and threw away the speculative reply and its
+    already-synthesized audio.
+    """
+    return script_family(partial) == "latin" and script_family(final) == "indic"
+
+
 def canned_reply(prompt_id: str | None, transcript: str) -> str:
     if prompt_id:
         for prompt in PROMPTS:
@@ -89,6 +236,10 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V10:
+        key = "vaanistream_v10"
+    elif parsed == PipelineMode.VAANISTREAM_V9:
+        key = "vaanistream_v9"
     elif parsed == PipelineMode.VAANISTREAM_V8:
         key = "vaanistream_v8"
     elif parsed == PipelineMode.VAANISTREAM_V7:
@@ -123,7 +274,7 @@ class VoicePipeline:
         self.dry_run = bool(use_mock or not self.api_key)
         self.debias = debias
         self.mode = PipelineMode.parse(mode)
-        self.vad = LocalVad()
+        self.vad = self._make_vad()
         mock_prism_ms = None
         if self.dry_run and self.mode != PipelineMode.NAIVE:
             mock_prism_ms = mock_stage_timings(self._canonical_mode(), 0)["prism_ms"]
@@ -142,6 +293,8 @@ class VoicePipeline:
         self._assistant_speaking = False
         self.last_barge_in_ms: float | None = None
         self.last_cancelled_tasks = 0
+        self.barge_in_controller = BackchannelAwareBargeIn()
+        self.last_barge_in_actions: list[dict[str, Any]] = []
         self._expected_eot: bool | None = None
         self._turn_language: str | None = None
         self._gated_audio: list[dict[str, Any]] = []
@@ -151,6 +304,10 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V10:
+            return "vaanistream_v10"
+        if self.mode == PipelineMode.VAANISTREAM_V9:
+            return "vaanistream_v9"
         if self.mode == PipelineMode.VAANISTREAM_V8:
             return "vaanistream_v8"
         if self.mode == PipelineMode.VAANISTREAM_V7:
@@ -173,8 +330,23 @@ class VoicePipeline:
         if self.clients is not None:
             await self.clients.aclose()
 
+    def _make_vad(self) -> LocalVad:
+        if self.mode in NEURAL_VAD_MODES:
+            return build_voice_activity_detector(prefer_neural=True)
+        vad = LocalVad()
+        vad.backend = "signal_processing"  # type: ignore[attr-defined]
+        return vad
+
+    @property
+    def vad_backend(self) -> str:
+        return str(getattr(self.vad, "backend", "signal_processing"))
+
     def set_mode(self, mode: PipelineMode | str) -> None:
         self.mode = PipelineMode.parse(mode)
+        wants_neural = self.mode in NEURAL_VAD_MODES
+        has_neural = isinstance(self.vad, NeuralStreamingVad)
+        if wants_neural != has_neural:
+            self.vad = self._make_vad()
         if self.dry_run and self.mode != PipelineMode.NAIVE:
             self.prism.mock_latency_ms = mock_stage_timings(self._canonical_mode(), 0)["prism_ms"]
 
@@ -202,7 +374,84 @@ class VoicePipeline:
         )
         return elapsed_ms
 
+    async def observe_listener_frame(
+        self, time_ms: float, is_speech: bool, speechlike: bool | None = None
+    ) -> dict[str, Any]:
+        """Feed one microphone frame heard while the assistant speaks.
+
+        v9 uses the backchannel-aware controller: short Indian backchannels and
+        noise bursts duck but do not cancel playback. Earlier versions keep the
+        v8 behaviour of cancelling on the voice detector's barge-in event.
+        """
+        if self.mode in LOCAL_TURN_MODES:
+            actions = self.barge_in_controller.on_frame(time_ms, is_speech, speechlike)
+        else:
+            actions = []
+            if is_speech:
+                self._legacy_speech_ms = getattr(self, "_legacy_speech_ms", 0) + 20
+                if self._legacy_speech_ms >= 80 and not self._cancel.is_set():
+                    from vaanistream.barge_in import BargeInAction
+
+                    actions = [BargeInAction(time_ms, "cancel", "v8-vad-barge-in")]
+            else:
+                self._legacy_speech_ms = 0
+        return await self._apply_barge_actions(actions)
+
+    async def observe_listener_pcm(
+        self, pcm: Any, start_ms: float | None = None
+    ) -> dict[str, Any]:
+        """Feed microphone audio heard while the assistant speaks.
+
+        Splits the audio into 20 ms frames, decides speech / non-speech with
+        this pipeline voice activity detector (the v3 neural detector for v10,
+        the signal-processing detector otherwise) and passes each frame to the
+        interruption controller. Returns the controller result plus the
+        per-frame decisions.
+        """
+        if isinstance(self.vad, NeuralStreamingVad):
+            decisions = self.vad.frame_decisions(pcm)
+        else:
+            decisions = signal_frame_decisions(self.vad, pcm)
+        if start_ms is None:
+            start_ms = getattr(self, "_listener_clock_ms", 0.0) + 20.0
+        actions: list[dict[str, Any]] = []
+        result: dict[str, Any] = {"cancelled": self._cancel.is_set(), "actions": [], "gain": 1.0}
+        time_ms = float(start_ms)
+        for is_speech, speechlike in decisions:
+            result = await self.observe_listener_frame(time_ms, is_speech, speechlike)
+            actions.extend(result.get("actions", []))
+            time_ms += 20.0
+        self._listener_clock_ms = time_ms - 20.0
+        result = dict(result)
+        result["actions"] = actions
+        result["frames"] = [
+            {"is_speech": bool(a), "speechlike": bool(b)} for a, b in decisions
+        ]
+        result["vad_backend"] = self.vad_backend
+        return result
+
+    async def observe_listener_transcript(
+        self, time_ms: float, text: str, final: bool = False
+    ) -> dict[str, Any]:
+        if self.mode not in LOCAL_TURN_MODES:
+            return {"cancelled": self._cancel.is_set(), "actions": [], "gain": 1.0}
+        actions = self.barge_in_controller.on_transcript(time_ms, text, final)
+        return await self._apply_barge_actions(actions)
+
+    async def _apply_barge_actions(self, actions: list[Any]) -> dict[str, Any]:
+        applied = [action.to_dict() for action in actions]
+        self.last_barge_in_actions = applied
+        cancelled_now = False
+        for action in actions:
+            if action.action == "cancel":
+                await self.barge_in()
+                cancelled_now = True
+        gain = self.barge_in_controller.playback_gain if self.mode in LOCAL_TURN_MODES else (0.0 if self._cancel.is_set() else 1.0)
+        return {"cancelled": cancelled_now or self._cancel.is_set(), "actions": applied, "gain": gain}
+
     def reset_cancel(self) -> None:
+        self.barge_in_controller.reset()
+        self._legacy_speech_ms = 0
         self._cancel = asyncio.Event()
         self.last_barge_in_ms = None
 
@@ -248,6 +497,10 @@ class VoicePipeline:
         self.reset_cancel()
         self._playback_gate_open = True
         self._gated_audio = []
+        self._v10_first_gated_at = None
+        self._v10_gate_opened_at = None
+        self._v10_ready_chunks_at_eot = 0
+        self._v10_cross_script_kept = False
         self.vad.reset()
         telemetry = TurnTelemetry(
             mode=self._canonical_mode(),
@@ -273,7 +526,7 @@ class VoicePipeline:
             self._v6_prefill_task = None
             self._v6_partial = None
             self._v6_final_ready = asyncio.get_running_loop().create_future()
-            self._stability_gate = StabilityGate() if self.mode == PipelineMode.VAANISTREAM_V8 else None
+            self._stability_gate = StabilityGate() if self.mode in {PipelineMode.VAANISTREAM_V8, PipelineMode.VAANISTREAM_V9} else None
             if self._stability_gate is not None:
                 telemetry.tts_stability_gated = True
                 hint = (transcript_hint or "").strip()
@@ -288,7 +541,7 @@ class VoicePipeline:
                         self._stability_gate.observe(prefix, now_ms)
                         self._stability_gate.observe(prefix, now_ms + 10.0)
                     telemetry.stability_reason = self._stability_gate.reason
-            if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8} and (transcript_hint or "").strip():
+            if self.mode in PREFILL_MODES and (transcript_hint or "").strip():
                 self._v6_partial = stable_partial(transcript_hint or "")
                 telemetry.speculative_prefix = self._v6_partial
                 telemetry.prefill_lead_ms = float(PREFILL_LEAD_MS)
@@ -316,7 +569,7 @@ class VoicePipeline:
             vad_started = time.perf_counter()
             if self.mode == PipelineMode.NAIVE:
                 vad_mode = "naive"
-            elif self.mode in {PipelineMode.VAANISTREAM_V5, PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}:
+            elif self.mode in SHORT_PAUSE_VAD_MODES:
                 vad_mode = "vaanistream_v5"
             else:
                 vad_mode = "vaanistream"
@@ -337,7 +590,7 @@ class VoicePipeline:
             transcript = (transcript_hint or "").strip()
             stt_lang = normalize_language(language)
             if not skip_stt and not self.dry_run and self.clients is not None:
-                if self.mode in {PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}:
+                if self.mode in STREAM_STT_MODES:
                     async def _partial(text: str) -> None:
                         if self._stability_gate is not None:
                             self._stability_gate.observe(text, time.perf_counter() * 1000.0)
@@ -352,7 +605,7 @@ class VoicePipeline:
                             )
                         await emit({"type": "stt_partial", "text": text, "transport": "websocket"})
 
-                    frame_ms = STT_FRAME_MS if self.mode == PipelineMode.VAANISTREAM_V8 else 100
+                    frame_ms = STT_FRAME_MS if self.mode in SMALL_FRAME_STT_MODES else 100
                     stt = await self.clients.transcribe_streaming(
                         pcm,
                         language_code=stt_lang,
@@ -368,9 +621,9 @@ class VoicePipeline:
                 telemetry.stt_ms = float(stt.get("finalize_ms") or stt["latency_ms"])
             elif self.dry_run:
                 telemetry.stt_ms = dry_run_timings(self.mode, index)["stt_ms"]
-                if self.mode in {PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}:
+                if self.mode in STREAM_STT_MODES:
                     telemetry.stt_transport = "websocket"
-                    if self.mode == PipelineMode.VAANISTREAM_V8:
+                    if self.mode in SMALL_FRAME_STT_MODES:
                         telemetry.stt_frame_ms = 40
                     if transcript:
                         await emit({"type": "stt_partial", "text": transcript, "transport": "websocket"})
@@ -396,7 +649,7 @@ class VoicePipeline:
                         "partial": transcript,
                     }
                 )
-            if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8} and not self._v6_final_ready.done():
+            if self.mode in PREFILL_MODES and not self._v6_final_ready.done():
                 self._v6_final_ready.set_result(transcript)
             await emit({"type": "transcript", "text": transcript, "partial": False})
 
@@ -414,7 +667,7 @@ class VoicePipeline:
                     transcript, prompt_id, tts_lang, index, emit
                 )
                 telemetry.clauses = [reply] if reply else []
-            elif self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}:
+            elif self.mode in PREFILL_MODES:
                 result = await self._v6_reply(
                     transcript,
                     prompt_id,
@@ -509,6 +762,12 @@ class VoicePipeline:
             telemetry.total_ms = (time.perf_counter() - wall_started) * 1000.0
             if self.dry_run and telemetry.eot_confirmed:
                 simulated = dry_run_timings(self.mode, index)
+                if self.mode in LOCAL_TURN_MODES and telemetry.prism_called:
+                    # Ambiguous case fell back to the cloud gate: pay the v8 Prism wait.
+                    simulated = dict(simulated)
+                    cloud = dry_run_timings(PipelineMode.VAANISTREAM_V8, index)
+                    simulated["ttfa_ms"] = simulated["ttfa_ms"] + max(0.0, cloud["prism_ms"] - (telemetry.prism_ms or 0.0))
+                    simulated["total_ms"] = simulated["total_ms"] + max(0.0, cloud["prism_ms"] - (telemetry.prism_ms or 0.0))
                 telemetry.total_ms = simulated["total_ms"]
                 telemetry.ttfa_ms = simulated["ttfa_ms"]
                 telemetry.prism_overlap_ms = simulated["prism_overlap_ms"]
@@ -536,7 +795,21 @@ class VoicePipeline:
         prism = telemetry.prism_ms or 0.0
         llm = telemetry.llm_ttft_ms or 0.0
         tts = telemetry.tts_ttfb_ms or 0.0
-        if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}:
+        if self.mode == PipelineMode.VAANISTREAM_V10:
+            telemetry.prism_overlap_ms = min(prism, llm + float(PREFILL_LEAD_MS))
+            telemetry.prefill_lead_ms = float(PREFILL_LEAD_MS)
+            ready = int(getattr(self, "_v10_ready_chunks_at_eot", 0) or 0)
+            if ready > 0:
+                # Speculative voice audio was synthesized before end-of-turn and is
+                # flushed from the local buffer the instant the turn is confirmed.
+                telemetry.tts_wait_after_eot_ms = 0.0
+                telemetry.gated_audio_chunks = max(telemetry.gated_audio_chunks, ready)
+                return vad + stt + prism
+            remaining_llm = max(0.0, llm - float(PREFILL_LEAD_MS))
+            tts_ready = remaining_llm + tts
+            telemetry.tts_wait_after_eot_ms = max(0.0, tts_ready - prism)
+            return vad + stt + max(prism, tts_ready)
+        if self.mode in PREFILL_MODES:
             telemetry.prism_overlap_ms = min(prism, llm + float(PREFILL_LEAD_MS))
             remaining_llm = max(0.0, llm - float(PREFILL_LEAD_MS))
             tts_ready = remaining_llm + tts
@@ -573,6 +846,72 @@ class VoicePipeline:
         return vad + prism + stt + llm + tts
 
     async def _score_prism(self, transcript: str, index: int) -> Any:
+        if self.mode in LOCAL_TURN_MODES:
+            local = self._local_turn_decision(transcript)
+            if local is not None:
+                return local
+            # Genuinely ambiguous locally: fall back to the cloud Prism gate.
+            fallback = await self._cloud_prism(transcript, index)
+            fallback.source = f"local-ambiguous+{fallback.source}"
+            return fallback
+        return await self._cloud_prism(transcript, index)
+
+    def _local_turn_decision(self, transcript: str) -> Any:
+        """Turn detector v2 decision, or None when the case is genuinely ambiguous."""
+        from vaanistream.prism_eot import PrismDecision
+
+        started = time.perf_counter()
+        detector = default_detector_v2()
+        pause_ms = float(SHORT_PAUSE_MS + 20)
+        decision = detector.decide(transcript or "", pause_ms)
+        reason = decision.reason
+        if self.mode == PipelineMode.VAANISTREAM_V10:
+            dropped = dropped_filler_hesitation(transcript or "")
+            if dropped:
+                latency_ms = (time.perf_counter() - started) * 1000.0
+                self.last_local_turn = {
+                    "end_of_turn": False,
+                    "probability": 0.05,
+                    "reason": "floor-holding:" + dropped,
+                    "pause_ms": pause_ms,
+                    "latency_ms": round(latency_ms, 3),
+                }
+                return PrismDecision(
+                    end_of_turn=0.05,
+                    language=self._turn_language or "hi-IN",
+                    interrupt=0.0,
+                    complete=False,
+                    source="turn-detector-v2:floor-holding:" + dropped,
+                    latency_ms=latency_ms,
+                )
+        clear_hold = reason.startswith("floor-holding:") and reason.split(":", 1)[1] in {
+            "hesitation",
+            "hesitation-phrase",
+            "hesitation-final",
+            "filler",
+            "empty",
+            "dictation",
+            "trailing-comma",
+            "embedded-question-open",
+        }
+        if decision.end_of_turn and reason != "safety-timeout":
+            complete = True
+        elif clear_hold:
+            complete = False
+        else:
+            return None
+        latency_ms = (time.perf_counter() - started) * 1000.0
+        self.last_local_turn = {**decision.to_dict(), "latency_ms": round(latency_ms, 3)}
+        return PrismDecision(
+            end_of_turn=float(decision.probability),
+            language=self._turn_language or "hi-IN",
+            interrupt=0.0,
+            complete=complete,
+            source="turn-detector-v2:" + reason,
+            latency_ms=latency_ms,
+        )
+
+    async def _cloud_prism(self, transcript: str, index: int) -> Any:
         if self.dry_run:
             await asyncio.sleep(0.04)
             prism = heuristic_decision(transcript) if transcript else heuristic_decision("")
@@ -582,7 +921,8 @@ class VoicePipeline:
             elif self._expected_eot is False:
                 prism.end_of_turn = min(prism.end_of_turn, 0.22)
                 prism.complete = False
-            prism.latency_ms = dry_run_timings(self.mode, index)["prism_ms"]
+            timing_mode = PipelineMode.VAANISTREAM_V8 if self.mode in LOCAL_TURN_MODES else self.mode
+            prism.latency_ms = dry_run_timings(timing_mode, index)["prism_ms"]
             prism.language = self._turn_language
             return prism
         return await self.prism.score_async(transcript)
@@ -716,6 +1056,24 @@ class VoicePipeline:
         telemetry.speculative_prefix = partial
         task = self._v6_prefill_task
         drifted = bool(partial) and not prefix_holds(partial, transcript)
+        if (
+            drifted
+            and self.mode == PipelineMode.VAANISTREAM_V10
+            and task is not None
+            and bool((transcript or "").strip())
+            and (cross_script_prefix(partial, transcript) or shares_code_mixed_terms(partial, transcript))
+        ):
+            # Same utterance written in another script: keep the speculative reply
+            # and any voice audio already synthesized and buffered behind the gate.
+            drifted = False
+            self._v10_cross_script_kept = True
+            await emit(
+                {
+                    "type": "prefix_cross_script_kept",
+                    "partial": partial,
+                    "final": transcript,
+                }
+            )
         if drifted:
             telemetry.prefix_drift_cancels = 1
             telemetry.speculative_cancels += 1
@@ -927,7 +1285,9 @@ class VoicePipeline:
         reply_parts: list[str] = []
         clauses: list[str] = []
         if adaptive:
-            chunker: ClauseChunker | MicroChunker | AdaptiveChunker = AdaptiveChunker()
+            chunker: ClauseChunker | MicroChunker | AdaptiveChunker | ProsodyChunker = (
+                ProsodyChunker() if self.mode in LOCAL_TURN_MODES else AdaptiveChunker()
+            )
         elif micro:
             chunker = MicroChunker()
         else:
@@ -940,7 +1300,7 @@ class VoicePipeline:
         tts_tasks: list[asyncio.Task[Any]] = []
         synthesized_chars = 0
         gated_chunks = 0
-        use_stability = self.mode == PipelineMode.VAANISTREAM_V8
+        use_stability = self.mode in {PipelineMode.VAANISTREAM_V8, PipelineMode.VAANISTREAM_V9}
         pending_tts: list[tuple[str, bool]] = []
         if use_stability:
             telemetry.tts_stability_gated = True
@@ -983,6 +1343,8 @@ class VoicePipeline:
                         first_audio = payload
                 else:
                     self._gated_audio.append(payload)
+                    if getattr(self, "_v10_first_gated_at", None) is None:
+                        self._v10_first_gated_at = time.perf_counter()
                     gated_chunks += 1
                     telemetry.gated_audio_chunks = gated_chunks
             return payload
@@ -1034,6 +1396,22 @@ class VoicePipeline:
             except Exception as exc:  # noqa: BLE001
                 stream_error.append(exc)
             finally:
+                if (
+                    self.mode == PipelineMode.VAANISTREAM_V10
+                    and not stream_error
+                    and not self._cancel.is_set()
+                ):
+                    # The reply text is complete. Do not wait for the end-of-turn
+                    # decision to release a final clause that ends in a full stop:
+                    # synthesize it now and keep the audio behind the playback gate.
+                    try:
+                        for clause in chunker.flush():
+                            clauses.append(clause)
+                            await start_synth(clause, first=len(clauses) == 1)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        stream_error.append(exc)
                 stream_done.set()
 
         async def adaptive_watch() -> None:
@@ -1067,7 +1445,7 @@ class VoicePipeline:
 
         async def score_when_final() -> Any:
             scored = transcript
-            if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}:
+            if self.mode in PREFILL_MODES:
                 ready = getattr(self, "_v6_final_ready", None)
                 if ready is not None:
                     scored = await ready
@@ -1088,6 +1466,13 @@ class VoicePipeline:
             telemetry.prism_ms = prism.latency_ms
             telemetry.prism = prism.to_dict()
             telemetry.eot_confirmed = bool(prism.complete)
+            if self.mode in LOCAL_TURN_MODES:
+                local_clear = str(prism.source).startswith("turn-detector-v2:")
+                # fast_path marks a locally confirmed end of turn (same meaning as v4).
+                telemetry.fast_path = local_clear and bool(prism.complete)
+                telemetry.prism_called = not local_clear
+                telemetry.prism_calls_saved = 1 if local_clear else 0
+                telemetry.local_eot = getattr(self, "last_local_turn", None)
             telemetry.language = self._turn_language or language_code_from_prism(
                 prism.language, normalize_language(language)
             )
@@ -1132,6 +1517,8 @@ class VoicePipeline:
             if use_stability:
                 await flush_pending_tts()
             self._playback_gate_open = True
+            self._v10_gate_opened_at = time.perf_counter()
+            self._v10_ready_chunks_at_eot = len(self._gated_audio)
             await emit(
                 {
                     "type": "playback_gate_open",
@@ -1434,7 +1821,7 @@ class VoicePipeline:
                 yield item
             return
         assert self.clients is not None
-        prompt = V6_SYSTEM_PROMPT if self.mode in {PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8} else None
+        prompt = V6_SYSTEM_PROMPT if self.mode in PREFILL_MODES else None
         async for item in self.clients.chat_stream(transcript, system_prompt=prompt):
             yield item
 
@@ -1452,7 +1839,7 @@ class VoicePipeline:
         assert self.clients is not None
         stream = (
             self.clients.tts_ws_or_http(clause, language_code=tts_lang)
-            if self.mode in {PipelineMode.VAANISTREAM_V5, PipelineMode.VAANISTREAM_V6, PipelineMode.VAANISTREAM_V7, PipelineMode.VAANISTREAM_V8}
+            if self.mode in WS_TTS_MODES
             else self.clients.tts_stream(clause, language_code=tts_lang)
         )
         async for chunk in stream:
