@@ -1,0 +1,374 @@
+{
+  "benchmark": "streaming_audio_frontend",
+  "held_out_speech_clips": 120,
+  "noisy_clips": 360,
+  "conditions": [
+    "snr10",
+    "snr5",
+    "snr0"
+  ],
+  "languages": [
+    "english",
+    "hindi",
+    "hinglish"
+  ],
+  "vad_model": "/workspace/neural_vad_artifacts_v2/vad_int8.onnx",
+  "systems": {
+    "A_raw": {
+      "snr": {
+        "snr10": {
+          "si_sdr_db": 13.690153990814004,
+          "segmental_snr_db": 13.229016562060274,
+          "si_sdr_improvement_db": 0.0,
+          "segmental_snr_improvement_db": 0.0
+        },
+        "snr5": {
+          "si_sdr_db": 8.694202813789813,
+          "segmental_snr_db": 9.561310893299288,
+          "si_sdr_improvement_db": 0.0,
+          "segmental_snr_improvement_db": 0.0
+        },
+        "snr0": {
+          "si_sdr_db": 3.6917590425565225,
+          "segmental_snr_db": 5.544659201313261,
+          "si_sdr_improvement_db": 0.0,
+          "segmental_snr_improvement_db": 0.0
+        },
+        "all": {
+          "si_sdr_db": 8.692038615720113,
+          "segmental_snr_db": 9.444995552224274,
+          "si_sdr_improvement_db": 0.0,
+          "segmental_snr_improvement_db": 0.0
+        }
+      },
+      "vad": {
+        "clean": {
+          "roc_auc": 0.9678447999589567,
+          "f1": 0.9078130065486611,
+          "far_at_1pct_miss": 0.2695971248334967,
+          "far_at_5pct_miss": 0.1346603332579356
+        },
+        "snr10": {
+          "roc_auc": 0.9555221856885853,
+          "f1": 0.8886088120265583,
+          "far_at_1pct_miss": 0.3978989167860464,
+          "far_at_5pct_miss": 0.1916610118374425
+        },
+        "snr5": {
+          "roc_auc": 0.9450183609664025,
+          "f1": 0.8723253871361564,
+          "far_at_1pct_miss": 0.4604036291437332,
+          "far_at_5pct_miss": 0.231094020960567
+        },
+        "snr0": {
+          "roc_auc": 0.9275447468677075,
+          "f1": 0.8503435859725639,
+          "far_at_1pct_miss": 0.5246424891301616,
+          "far_at_5pct_miss": 0.29983161175199174
+        },
+        "all": {
+          "roc_auc": 0.9433429397463986,
+          "f1": 0.8702686045914436,
+          "far_at_1pct_miss": 0.4609314132046545,
+          "far_at_5pct_miss": 0.24089572494910655
+        }
+      },
+      "loudness": {
+        "all": {
+          "mean_speech_dbfs": -19.934902344053985,
+          "std_speech_db": 5.574101478051798,
+          "p90_minus_p10_db": 13.554137226903949
+        },
+        "english": {
+          "mean_speech_dbfs": -21.96640113736028,
+          "std_speech_db": 4.328175971203712,
+          "p90_minus_p10_db": 10.794813792181476
+        },
+        "hindi": {
+          "mean_speech_dbfs": -20.182540231097885,
+          "std_speech_db": 6.5763577190556015,
+          "p90_minus_p10_db": 16.56325586862127
+        },
+        "hinglish": {
+          "mean_speech_dbfs": -17.655765663703793,
+          "std_speech_db": 4.674126431553619,
+          "p90_minus_p10_db": 10.399273961060986
+        }
+      },
+      "speed": {
+        "median_ms_per_20ms_slice": 0.0004879984771832824,
+        "p95_ms_per_20ms_slice": 0.0008206014172174033,
+        "peak_python_memory_kb": 0.0
+      }
+    },
+    "B_peak_normalize": {
+      "snr": {
+        "snr10": {
+          "si_sdr_db": 13.690153990814084,
+          "segmental_snr_db": 13.22901656205908,
+          "si_sdr_improvement_db": 7.993605777301127e-14,
+          "segmental_snr_improvement_db": -1.1937117960769683e-12
+        },
+        "snr5": {
+          "si_sdr_db": 8.694202813789834,
+          "segmental_snr_db": 9.561310893298376,
+          "si_sdr_improvement_db": 2.1316282072803006e-14,
+          "segmental_snr_improvement_db": -9.112710586123285e-13
+        },
+        "snr0": {
+          "si_sdr_db": 3.6917590425565248,
+          "segmental_snr_db": 5.54465920131265,
+          "si_sdr_improvement_db": 2.220446049250313e-15,
+          "segmental_snr_improvement_db": -6.110667527536862e-13
+        },
+        "all": {
+          "si_sdr_db": 8.692038615720147,
+          "segmental_snr_db": 9.44499555222337,
+          "si_sdr_improvement_db": 3.375077994860476e-14,
+          "segmental_snr_improvement_db": -9.041656312547275e-13
+        }
+      },
+      "vad": {
+        "clean": {
+          "roc_auc": 0.9664403804316779,
+          "f1": 0.9028276048296878,
+          "far_at_1pct_miss": 0.28357083616074796,
+          "far_at_5pct_miss": 0.14466309784111187
+        },
+        "snr10": {
+          "roc_auc": 0.952765051185746,
+          "f1": 0.8813859026434145,
+          "far_at_1pct_miss": 0.41918620724320793,
+          "far_at_5pct_miss": 0.20890195782754029
+        },
+        "snr5": {
+          "roc_auc": 0.9425568447146455,
+          "f1": 0.8664646285330256,
+          "far_at_1pct_miss": 0.4804342908844153,
+          "far_at_5pct_miss": 0.24923973962652995
+        },
+        "snr0": {
+          "roc_auc": 0.9247932383822899,
+          "f1": 0.8452622355739141,
+          "far_at_1pct_miss": 0.5432908592827164,
+          "far_at_5pct_miss": 0.3148860237754153
+        },
+        "all": {
+          "roc_auc": 0.9406743390456869,
+          "f1": 0.8642291254919846,
+          "far_at_1pct_miss": 0.48187522514597836,
+          "far_at_5pct_miss": 0.25698895004481975
+        }
+      },
+      "loudness": {
+        "all": {
+          "mean_speech_dbfs": -17.89056346590107,
+          "std_speech_db": 3.8085899277942885,
+          "p90_minus_p10_db": 8.264408537272958
+        },
+        "english": {
+          "mean_speech_dbfs": -19.358015765229013,
+          "std_speech_db": 2.1789397267181294,
+          "p90_minus_p10_db": 5.173951520151178
+        },
+        "hindi": {
+          "mean_speech_dbfs": -16.950957410343683,
+          "std_speech_db": 3.911488079141632,
+          "p90_minus_p10_db": 7.3335250772188285
+        },
+        "hinglish": {
+          "mean_speech_dbfs": -17.36271722213052,
+          "std_speech_db": 4.489282452780742,
+          "p90_minus_p10_db": 10.399032987561826
+        }
+      },
+      "speed": {
+        "median_ms_per_20ms_slice": 0.000341673784559249,
+        "p95_ms_per_20ms_slice": 0.0003643790276911001,
+        "peak_python_memory_kb": 0.0
+      }
+    },
+    "C_highpass_rms_agc": {
+      "snr": {
+        "snr10": {
+          "si_sdr_db": -29.01967077984016,
+          "segmental_snr_db": -9.945998943467929,
+          "si_sdr_improvement_db": -42.709824770654166,
+          "segmental_snr_improvement_db": -23.1750155055282
+        },
+        "snr5": {
+          "si_sdr_db": -29.124134790238198,
+          "segmental_snr_db": -9.960936450584722,
+          "si_sdr_improvement_db": -37.81833760402801,
+          "segmental_snr_improvement_db": -19.52224734388401
+        },
+        "snr0": {
+          "si_sdr_db": -30.98103745002696,
+          "segmental_snr_db": -9.969867798657896,
+          "si_sdr_improvement_db": -34.67279649258348,
+          "segmental_snr_improvement_db": -15.514526999971157
+        },
+        "all": {
+          "si_sdr_db": -29.70828100670177,
+          "segmental_snr_db": -9.958934397570182,
+          "si_sdr_improvement_db": -38.40031962242188,
+          "segmental_snr_improvement_db": -19.403929949794456
+        }
+      },
+      "vad": {
+        "clean": {
+          "roc_auc": 0.9425047562316687,
+          "f1": 0.8692702510417726,
+          "far_at_1pct_miss": 0.3763100354369298,
+          "far_at_5pct_miss": 0.2258161803513534
+        },
+        "snr10": {
+          "roc_auc": 0.9237190082166438,
+          "f1": 0.8453251152484528,
+          "far_at_1pct_miss": 0.5521375254467316,
+          "far_at_5pct_miss": 0.30928145969991705
+        },
+        "snr5": {
+          "roc_auc": 0.9117663303680498,
+          "f1": 0.8327678015428216,
+          "far_at_1pct_miss": 0.5843826183115937,
+          "far_at_5pct_miss": 0.3572092789464425
+        },
+        "snr0": {
+          "roc_auc": 0.8993017995708041,
+          "f1": 0.8187706777877777,
+          "far_at_1pct_miss": 0.6249968584282088,
+          "far_at_5pct_miss": 0.38563422051320717
+        },
+        "all": {
+          "roc_auc": 0.9118835585473004,
+          "f1": 0.832267409848286,
+          "far_at_1pct_miss": 0.5874823024789095,
+          "far_at_5pct_miss": 0.3511188184339055
+        }
+      },
+      "loudness": {
+        "all": {
+          "mean_speech_dbfs": -19.400392176908706,
+          "std_speech_db": 2.260669525523529,
+          "p90_minus_p10_db": 5.79107323425627
+        },
+        "english": {
+          "mean_speech_dbfs": -20.008745056902058,
+          "std_speech_db": 2.2617985730806303,
+          "p90_minus_p10_db": 5.8306589303115
+        },
+        "hindi": {
+          "mean_speech_dbfs": -19.095745531892852,
+          "std_speech_db": 2.1136073991929227,
+          "p90_minus_p10_db": 5.824569765325716
+        },
+        "hinglish": {
+          "mean_speech_dbfs": -19.096685941931216,
+          "std_speech_db": 2.278962660005614,
+          "p90_minus_p10_db": 6.156031209157076
+        }
+      },
+      "speed": {
+        "median_ms_per_20ms_slice": 0.03244899562560022,
+        "p95_ms_per_20ms_slice": 0.038708600914105766,
+        "peak_python_memory_kb": 216.826171875
+      }
+    },
+    "V_vaanistream_frontend": {
+      "snr": {
+        "snr10": {
+          "si_sdr_db": -28.88795849313753,
+          "segmental_snr_db": -9.939851061091984,
+          "si_sdr_improvement_db": -42.57811248395153,
+          "segmental_snr_improvement_db": -23.16886762315226
+        },
+        "snr5": {
+          "si_sdr_db": -29.22369153502876,
+          "segmental_snr_db": -9.95504099283971,
+          "si_sdr_improvement_db": -37.91789434881857,
+          "segmental_snr_improvement_db": -19.516351886139
+        },
+        "snr0": {
+          "si_sdr_db": -31.16599587845092,
+          "segmental_snr_db": -9.962069702374155,
+          "si_sdr_improvement_db": -34.85775492100744,
+          "segmental_snr_improvement_db": -15.506728903687417
+        },
+        "all": {
+          "si_sdr_db": -29.75921530220574,
+          "segmental_snr_db": -9.952320585435281,
+          "si_sdr_improvement_db": -38.451253917925854,
+          "segmental_snr_improvement_db": -19.397316137659555
+        }
+      },
+      "vad": {
+        "clean": {
+          "roc_auc": 0.9257174294329715,
+          "f1": 0.8542125848823432,
+          "far_at_1pct_miss": 0.4272537636030059,
+          "far_at_5pct_miss": 0.2658775038327176
+        },
+        "snr10": {
+          "roc_auc": 0.8944960024443099,
+          "f1": 0.8132292752370541,
+          "far_at_1pct_miss": 0.6669682575586218,
+          "far_at_5pct_miss": 0.41669808238457867
+        },
+        "snr5": {
+          "roc_auc": 0.8843472005173029,
+          "f1": 0.8053025703298927,
+          "far_at_1pct_miss": 0.6894116464349443,
+          "far_at_5pct_miss": 0.43813616828771773
+        },
+        "snr0": {
+          "roc_auc": 0.8698337941027358,
+          "f1": 0.7905141310883944,
+          "far_at_1pct_miss": 0.7197215310764281,
+          "far_at_5pct_miss": 0.47709165849858
+        },
+        "all": {
+          "roc_auc": 0.8831466936723583,
+          "f1": 0.8029584852286217,
+          "far_at_1pct_miss": 0.6918830162440205,
+          "far_at_5pct_miss": 0.4441512310772659
+        }
+      },
+      "loudness": {
+        "all": {
+          "mean_speech_dbfs": -18.864629818121493,
+          "std_speech_db": 1.8533803499371062,
+          "p90_minus_p10_db": 4.826969746084163
+        },
+        "english": {
+          "mean_speech_dbfs": -19.315878360694462,
+          "std_speech_db": 1.665278254971591,
+          "p90_minus_p10_db": 4.386810437730773
+        },
+        "hindi": {
+          "mean_speech_dbfs": -18.71535316825411,
+          "std_speech_db": 1.7968156222747096,
+          "p90_minus_p10_db": 4.921410980942017
+        },
+        "hinglish": {
+          "mean_speech_dbfs": -18.562657925415895,
+          "std_speech_db": 1.9965626281970796,
+          "p90_minus_p10_db": 5.589805360402535
+        }
+      },
+      "speed": {
+        "median_ms_per_20ms_slice": 0.15882099978625774,
+        "p95_ms_per_20ms_slice": 0.17784600204322487,
+        "peak_python_memory_kb": 225.626953125
+      },
+      "streaming_output_finite": true,
+      "max_abs_output": 0.999
+    }
+  },
+  "notes": [
+    "Scale-invariant signal-to-distortion ratio and segmental signal-to-noise ratio are measured against the matching clean held-out clip; the front-end output is shifted back by its 10 ms algorithmic delay before scoring.",
+    "Loudness consistency is the spread (standard deviation) of per-clip speech-frame loudness in decibels relative to full scale; lower is more consistent.",
+    "Voice-activity separation is ROC-AUC of the 91 KB INT8 neural voice activity detector on the processed audio.",
+    "Baseline B peak normalization is offline and needs the whole clip; its per-slice time is the full-clip time divided by the slice count."
+  ]
+}

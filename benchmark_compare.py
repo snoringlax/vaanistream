@@ -45,6 +45,8 @@ MODES = (
     PipelineMode.VAANISTREAM_V6,
     PipelineMode.VAANISTREAM_V7,
     PipelineMode.VAANISTREAM_V8,
+    PipelineMode.VAANISTREAM_V9,
+    PipelineMode.VAANISTREAM_V10,
 )
 MODE_KEYS = (
     "naive",
@@ -56,6 +58,8 @@ MODE_KEYS = (
     "vaanistream_v6",
     "vaanistream_v7",
     "vaanistream_v8",
+    "vaanistream_v9",
+    "vaanistream_v10",
 )
 
 
@@ -235,6 +239,10 @@ def print_language_table(by_mode: dict[str, list[dict[str, Any]]]) -> None:
 def mode_key(mode: PipelineMode) -> str:
     if mode == PipelineMode.NAIVE:
         return "naive"
+    if mode == PipelineMode.VAANISTREAM_V10:
+        return "vaanistream_v10"
+    if mode == PipelineMode.VAANISTREAM_V9:
+        return "vaanistream_v9"
     if mode == PipelineMode.VAANISTREAM_V8:
         return "vaanistream_v8"
     if mode == PipelineMode.VAANISTREAM_V7:
@@ -321,8 +329,11 @@ async def run_compare(
     api_key: str,
     language: str | None = None,
     audio_live: bool = False,
+    modes: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     mock = dry_run
+    selected = MODES if not modes else tuple(m for m in MODES if mode_key(m) in modes or m.value in modes)
+    selected_keys = tuple(mode_key(m) for m in selected)
     print("VaaniStream 9-way comparison: naive vs v1 vs v2 vs v3 vs v4 vs v5 vs v6 vs v7 vs v8")
     print(f"mode: {'audio-live' if audio_live and not mock else ('mock' if mock else 'live')}")
     if language:
@@ -331,7 +342,7 @@ async def run_compare(
     by_mode: dict[str, list[dict[str, Any]]] = {}
     summaries: dict[str, dict[str, Any]] = {}
     try:
-        for mode in MODES:
+        for mode in selected:
             turns = await run_mode(
                 mode,
                 api_key,
@@ -352,16 +363,30 @@ async def run_compare(
         if not mock:
             await close_shared_pool()
 
-    for key in MODE_KEYS:
+    for key in selected_keys:
         print_mode_summary(key, summaries[key])
-    print_comparison(summaries)
-    print_language_table(by_mode)
-    print_pareto(summaries)
+    if all(k in summaries for k in MODE_KEYS):
+        print_comparison(summaries)
+        print_language_table(by_mode)
+        print_pareto(summaries)
+    print("\nPareto (time to first audio)")
+    naive_p50 = summaries.get("naive", {}).get("ttfa_ms", {}).get("p50")
+    for key in selected_keys:
+        s_ = summaries[key]
+        p50 = s_["ttfa_ms"]["p50"]
+        speed = None if not p50 or naive_p50 is None else naive_p50 / p50
+        print(
+            f"{key:<18} ttfa p50={p50} p95={s_['ttfa_ms']['p95']} "
+            f"speedup_vs_naive={None if speed is None else round(speed, 2)} "
+            f"hesitation_cancel_accuracy={s_.get('hesitation_cancel_accuracy')} "
+            f"wasted_tokens={s_['wasted_tokens']} wasted_tts_chars={s_['wasted_tts_chars']} "
+            f"prism_calls_saved={s_.get('prism_calls_saved')} prism_p50={s_['prism_ms']['p50']}"
+        )
 
-    v2_ttfa = summaries["vaanistream_v2"]["ttfa_ms"]["p50"]
-    v3_ttfa = summaries["vaanistream_v3"]["ttfa_ms"]["p50"]
-    overlap = summaries["vaanistream_v3"]["prism_overlap_ms"]["p50"]
-    tts_wait = summaries["vaanistream_v3"]["tts_wait_after_eot_ms"]["p50"]
+    v2_ttfa = summaries.get("vaanistream_v2", {}).get("ttfa_ms", {}).get("p50")
+    v3_ttfa = summaries.get("vaanistream_v3", {}).get("ttfa_ms", {}).get("p50")
+    overlap = summaries.get("vaanistream_v3", {}).get("prism_overlap_ms", {}).get("p50")
+    tts_wait = summaries.get("vaanistream_v3", {}).get("tts_wait_after_eot_ms", {}).get("p50")
     print(f"\nprism overlap savings p50: {overlap} ms")
     print(f"v3 TTS wait after EOT confirm p50: {tts_wait} ms")
     if v2_ttfa is not None and v3_ttfa is not None:
@@ -386,16 +411,15 @@ async def run_compare(
             for prompt in hesitation_prompts()
             if not _language_list(language) or prompt["language"] in _language_list(language)
         ],
-        "naive": {"turns": by_mode["naive"], "summary": summaries["naive"]},
-        "vaanistream_v1": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
-        "vaanistream_v2": {"turns": by_mode["vaanistream_v2"], "summary": summaries["vaanistream_v2"]},
-        "vaanistream_v3": {"turns": by_mode["vaanistream_v3"], "summary": summaries["vaanistream_v3"]},
-        "vaanistream_v4": {"turns": by_mode["vaanistream_v4"], "summary": summaries["vaanistream_v4"]},
-        "vaanistream_v5": {"turns": by_mode["vaanistream_v5"], "summary": summaries["vaanistream_v5"]},
-        "vaanistream_v6": {"turns": by_mode["vaanistream_v6"], "summary": summaries["vaanistream_v6"]},
-        "vaanistream_v7": {"turns": by_mode["vaanistream_v7"], "summary": summaries["vaanistream_v7"]},
-        "vaanistream_v8": {"turns": by_mode["vaanistream_v8"], "summary": summaries["vaanistream_v8"]},
-        "vaanistream": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]},
+        **{
+            key: {"turns": by_mode[key], "summary": summaries[key]}
+            for key in selected_keys
+        },
+        **(
+            {"vaanistream": {"turns": by_mode["vaanistream_v1"], "summary": summaries["vaanistream_v1"]}}
+            if "vaanistream_v1" in by_mode
+            else {}
+        ),
         "prism_overlap_savings_ms": overlap,
         "tts_wait_after_eot_ms": tts_wait,
         "pareto": {
@@ -405,8 +429,9 @@ async def run_compare(
                 "wasted_tokens": summaries[key]["wasted_tokens"],
                 "wasted_tts_chars": summaries[key]["wasted_tts_chars"],
             }
-            for key in MODE_KEYS
+            for key in selected_keys
         },
+        "modes_run": list(selected_keys),
         "barge_in_ms": round(barge_in_ms, 2),
         "day2_live_reference": {
             "naive_ttfa_p50_ms": 5000.5,
@@ -456,7 +481,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Restrict the bench to one or more language codes, e.g. ta-IN or hi-IN,ta-IN.",
     )
     parser.add_argument("--verbose", action="store_true", help="Enable debug logging.")
+    parser.add_argument(
+        "--modes",
+        help="Comma-separated subset of modes to run, e.g. naive,v7,v8,v9. Default: all.",
+    )
+    parser.add_argument(
+        "--output",
+        help="Where to write the JSON results (default results/compare.json).",
+    )
     return parser.parse_args(argv)
+
+
+def _parse_modes(raw: str | None) -> tuple[str, ...] | None:
+    if not raw:
+        return None
+    from vaanistream.config import canonical_mode
+
+    return tuple(canonical_mode(part.strip()) for part in raw.split(",") if part.strip())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -481,15 +522,17 @@ def main(argv: list[str] | None = None) -> int:
             api_key,
             language=args.language,
             audio_live=bool(args.audio_live),
+            modes=_parse_modes(args.modes),
         )
     )
-    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RESULTS_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-    print(f"\nWrote {RESULTS_PATH}")
+    out_path = Path(args.output) if args.output else RESULTS_PATH
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    print(f"\nWrote {out_path}")
 
     if mock:
         return 0
-    ok = all(payload[key]["summary"]["ok_turns"] > 0 for key in MODE_KEYS)
+    ok = all(payload[key]["summary"]["ok_turns"] > 0 for key in payload.get("modes_run", MODE_KEYS))
     return 0 if ok else 1
 
 

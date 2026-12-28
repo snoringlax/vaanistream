@@ -156,6 +156,24 @@ MOCK_LIVE = {
         "tts_ttfb_ms": 286.0,
         "prefill_lead_ms": 180.0,
     },
+    "vaanistream_v10": {
+        "vad_ms": 90.0,
+        "prism_ms": 0.17,
+        "stt_ms": 120.0,
+        "llm_ttft_ms": 718.3,
+        "first_chunk_ms": 520.0,
+        "tts_ttfb_ms": 286.0,
+        "prefill_lead_ms": 180.0,
+    },
+    "vaanistream_v9": {
+        "vad_ms": 90.0,
+        "prism_ms": 0.17,
+        "stt_ms": 120.0,
+        "llm_ttft_ms": 718.3,
+        "first_chunk_ms": 520.0,
+        "tts_ttfb_ms": 286.0,
+        "prefill_lead_ms": 180.0,
+    },
     "vaanistream_v8": {
         "vad_ms": 90.0,
         "prism_ms": 1315.2,
@@ -195,6 +213,12 @@ MODE_ALIASES = {
     "vaanistream_v8": "vaanistream_v8",
     "v8": "vaanistream_v8",
     "stable": "vaanistream_v8",
+    "vaanistream_v9": "vaanistream_v9",
+    "v9": "vaanistream_v9",
+    "pipeline_v9": "vaanistream_v9",
+    "vaanistream_v10": "vaanistream_v10",
+    "v10": "vaanistream_v10",
+    "pipeline_v10": "vaanistream_v10",
 }
 
 

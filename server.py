@@ -229,6 +229,27 @@ class VoiceSession:
         raw = base64.b64decode(data_b64)
         pcm = as_int16(raw)
         self.pcm_chunks.append(pcm)
+        if (
+            self.pipeline.mode == PipelineMode.VAANISTREAM_V10
+            and self.pipeline._assistant_speaking
+        ):
+            # v10: listener audio goes through the neural voice activity
+            # detector and then the backchannel-aware interruption controller,
+            # so short "haan"/"hmm" acknowledgements duck instead of cancelling.
+            self.pcm_chunks.pop()
+            result = await self.pipeline.observe_listener_pcm(pcm)
+            if result.get("actions"):
+                await self.send(
+                    {
+                        "type": "listener",
+                        "actions": result["actions"],
+                        "gain": result.get("gain", 1.0),
+                        "vad_backend": result.get("vad_backend"),
+                    }
+                )
+            if result.get("cancelled"):
+                await self._ack_barge_in()
+            return
         events = self.pipeline.vad.process_pcm(pcm)
         for event in events:
             await self.send(

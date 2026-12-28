@@ -1,0 +1,247 @@
+{
+  "split": "test",
+  "cases": 780,
+  "base_utterances": 195,
+  "systems": {
+    "Fixed 500 ms silence timer": {
+      "accuracy": 0.5,
+      "f1_end_of_turn": 0.4715,
+      "precision": 0.4462,
+      "recall": 0.5,
+      "roc_auc_decision_score": 0.5,
+      "roc_auc_text_probability": 0.5,
+      "premature_cutoff_rate": 0.5,
+      "awkward_wait_rate": 0.5,
+      "avg_post_speech_wait_ms": 500.0,
+      "complete_turns_never_committed": 0,
+      "by_category_accuracy": {
+        "complete": 0.5,
+        "dictation": 0.5,
+        "hesitation": 0.5,
+        "incomplete_clause": 0.5,
+        "short_complete": 0.5
+      },
+      "by_language_accuracy": {
+        "bengali": 0.5,
+        "gujarati": 0.5,
+        "hindi": 0.5,
+        "hinglish": 0.5,
+        "indian_english": 0.5,
+        "kannada": 0.5,
+        "malayalam": 0.5,
+        "marathi": 0.5,
+        "punjabi": 0.5,
+        "tamil": 0.5,
+        "telugu": 0.5
+      },
+      "by_pause_accuracy": {
+        "220": 0.5538,
+        "450": 0.5538,
+        "850": 0.4462,
+        "1400": 0.4462
+      }
+    },
+    "Fixed 800 ms silence timer": {
+      "accuracy": 0.5,
+      "f1_end_of_turn": 0.4715,
+      "precision": 0.4462,
+      "recall": 0.5,
+      "roc_auc_decision_score": 0.5,
+      "roc_auc_text_probability": 0.5,
+      "premature_cutoff_rate": 0.5,
+      "awkward_wait_rate": 0.5,
+      "avg_post_speech_wait_ms": 800.0,
+      "complete_turns_never_committed": 0,
+      "by_category_accuracy": {
+        "complete": 0.5,
+        "dictation": 0.5,
+        "hesitation": 0.5,
+        "incomplete_clause": 0.5,
+        "short_complete": 0.5
+      },
+      "by_language_accuracy": {
+        "bengali": 0.5,
+        "gujarati": 0.5,
+        "hindi": 0.5,
+        "hinglish": 0.5,
+        "indian_english": 0.5,
+        "kannada": 0.5,
+        "malayalam": 0.5,
+        "marathi": 0.5,
+        "punjabi": 0.5,
+        "tamil": 0.5,
+        "telugu": 0.5
+      },
+      "by_pause_accuracy": {
+        "220": 0.5538,
+        "450": 0.5538,
+        "850": 0.4462,
+        "1400": 0.4462
+      }
+    },
+    "LiveKit multilingual turn detector v0.4.1 (real model)": {
+      "accuracy": 0.5256,
+      "f1_end_of_turn": 0.4089,
+      "precision": 0.4604,
+      "recall": 0.3678,
+      "roc_auc_decision_score": 0.5857,
+      "roc_auc_text_probability": 0.5857,
+      "premature_cutoff_rate": 0.3472,
+      "awkward_wait_rate": 0.6322,
+      "avg_post_speech_wait_ms": 1160.9,
+      "complete_turns_never_committed": 23,
+      "by_category_accuracy": {
+        "complete": 0.3824,
+        "dictation": 0.5192,
+        "hesitation": 0.6829,
+        "incomplete_clause": 0.7073,
+        "short_complete": 0.3472
+      },
+      "by_language_accuracy": {
+        "bengali": 0.4667,
+        "gujarati": 0.4667,
+        "hindi": 0.55,
+        "hinglish": 0.587,
+        "indian_english": 0.6579,
+        "kannada": 0.5,
+        "malayalam": 0.5333,
+        "marathi": 0.4667,
+        "punjabi": 0.4667,
+        "tamil": 0.4722,
+        "telugu": 0.5333
+      },
+      "by_pause_accuracy": {
+        "220": 0.5538,
+        "450": 0.5538,
+        "850": 0.4974,
+        "1400": 0.4974
+      }
+    },
+    "VaaniStream v8 offline heuristic": {
+      "accuracy": 0.6462,
+      "f1_end_of_turn": 0.448,
+      "precision": 0.7368,
+      "recall": 0.3218,
+      "roc_auc_decision_score": 0.7051,
+      "roc_auc_text_probability": 0.7051,
+      "premature_cutoff_rate": 0.0926,
+      "awkward_wait_rate": 0.6782,
+      "avg_post_speech_wait_ms": 1685.5,
+      "complete_turns_never_committed": 59,
+      "by_category_accuracy": {
+        "complete": 0.5294,
+        "dictation": 0.8462,
+        "hesitation": 0.9756,
+        "incomplete_clause": 0.878,
+        "short_complete": 0.0278
+      },
+      "by_language_accuracy": {
+        "bengali": 0.6667,
+        "gujarati": 0.6667,
+        "hindi": 0.4667,
+        "hinglish": 0.7391,
+        "indian_english": 0.6316,
+        "kannada": 0.6667,
+        "malayalam": 0.6667,
+        "marathi": 0.6667,
+        "punjabi": 0.7333,
+        "tamil": 0.6667,
+        "telugu": 0.6667
+      },
+      "by_pause_accuracy": {
+        "220": 0.6462,
+        "450": 0.6462,
+        "850": 0.6462,
+        "1400": 0.6462
+      }
+    },
+    "VaaniStream v8 live Sarvam Prism gate": {
+      "accuracy": 0.7487,
+      "f1_end_of_turn": 0.7742,
+      "precision": 0.6462,
+      "recall": 0.9655,
+      "roc_auc_decision_score": 0.9033,
+      "roc_auc_text_probability": 0.9033,
+      "premature_cutoff_rate": 0.4259,
+      "awkward_wait_rate": 0.0345,
+      "avg_post_speech_wait_ms": 231.0,
+      "complete_turns_never_committed": 2,
+      "by_category_accuracy": {
+        "complete": 1.0,
+        "dictation": 0.1154,
+        "hesitation": 0.878,
+        "incomplete_clause": 0.561,
+        "short_complete": 0.9167
+      },
+      "by_language_accuracy": {
+        "bengali": 0.6667,
+        "gujarati": 0.8,
+        "hindi": 0.8,
+        "hinglish": 0.8261,
+        "indian_english": 0.8421,
+        "kannada": 0.6667,
+        "malayalam": 0.6,
+        "marathi": 0.6667,
+        "punjabi": 0.8667,
+        "tamil": 0.6667,
+        "telugu": 0.7333
+      },
+      "by_pause_accuracy": {
+        "220": 0.7487,
+        "450": 0.7487,
+        "850": 0.7487,
+        "1400": 0.7487
+      }
+    },
+    "VaaniStream upgraded Indic turn detector": {
+      "accuracy": 0.8833,
+      "f1_end_of_turn": 0.8589,
+      "precision": 0.9327,
+      "recall": 0.796,
+      "roc_auc_decision_score": 0.9518,
+      "roc_auc_text_probability": 0.9518,
+      "premature_cutoff_rate": 0.0463,
+      "awkward_wait_rate": 0.204,
+      "avg_post_speech_wait_ms": 600.0,
+      "complete_turns_never_committed": 14,
+      "by_category_accuracy": {
+        "complete": 0.652,
+        "dictation": 0.9904,
+        "hesitation": 0.9878,
+        "incomplete_clause": 0.8963,
+        "short_complete": 1.0
+      },
+      "by_language_accuracy": {
+        "bengali": 0.8833,
+        "gujarati": 0.8333,
+        "hindi": 0.8833,
+        "hinglish": 0.913,
+        "indian_english": 0.9079,
+        "kannada": 0.8833,
+        "malayalam": 0.9167,
+        "marathi": 0.8167,
+        "punjabi": 0.9167,
+        "tamil": 0.8333,
+        "telugu": 0.9167
+      },
+      "by_pause_accuracy": {
+        "220": 0.8872,
+        "450": 0.8872,
+        "850": 0.8872,
+        "1400": 0.8718
+      }
+    }
+  },
+  "speed": {
+    "upgraded": {
+      "median_ms": 0.0863,
+      "p90_ms": 0.1319
+    },
+    "v8_heuristic": {
+      "median_ms": 0.0105
+    },
+    "v8_live_prism": {
+      "median_ms": 1079.9
+    }
+  }
+}

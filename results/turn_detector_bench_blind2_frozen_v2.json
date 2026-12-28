@@ -1,0 +1,231 @@
+{
+ "accuracy": 0.8022,
+ "premature_cutoff_rate": 0.2101,
+ "awkward_wait_rate": 0.1857,
+ "avg_post_speech_wait_ms": 487.4,
+ "complete_turns_never_committed": 5,
+ "wrong": [
+  [
+   "blind2-000",
+   "hindi",
+   "hesitation",
+   "ek minute, main passbook nikaal raha hoon"
+  ],
+  [
+   "blind2-002",
+   "hindi",
+   "hesitation",
+   "zara rukiye, main details check karta hoon"
+  ],
+  [
+   "blind2-006",
+   "hindi",
+   "incomplete_clause",
+   "main poochna chahta hoon ki kya"
+  ],
+  [
+   "blind2-009",
+   "hindi",
+   "short_complete",
+   "जी बस इतना ही पूछना था"
+  ],
+  [
+   "blind2-010",
+   "hindi",
+   "short_complete",
+   "कोई बात नहीं"
+  ],
+  [
+   "blind2-012",
+   "hindi",
+   "complete",
+   "मेरा एडमिट कार्ड अभी तक क्यों नहीं आया"
+  ],
+  [
+   "blind2-023",
+   "hinglish",
+   "short_complete",
+   "haan koi baat nahi"
+  ],
+  [
+   "blind2-029",
+   "hinglish",
+   "complete",
+   "kya meri flight kal subah hai ya nahi"
+  ],
+  [
+   "blind2-030",
+   "tamil",
+   "hesitation",
+   "oru nimisham, passbook eduthuttu varen"
+  ],
+  [
+   "blind2-036",
+   "tamil",
+   "short_complete",
+   "seri nandri"
+  ],
+  [
+   "blind2-039",
+   "tamil",
+   "complete",
+   "என் தம்பி காலேஜ் கட்டணம் கட்ட முடியுமா"
+  ],
+  [
+   "blind2-041",
+   "tamil",
+   "complete",
+   "train ticket eppo confirm aagum"
+  ],
+  [
+   "blind2-042",
+   "tamil",
+   "complete",
+   "என் ரயில் எந்த பிளாட்பாரத்தில் வரும்"
+  ],
+  [
+   "blind2-043",
+   "telugu",
+   "hesitation",
+   "okka nimisham, passbook teesukostanu"
+  ],
+  [
+   "blind2-045",
+   "telugu",
+   "incomplete_clause",
+   "maa tammudi college fees kosam"
+  ],
+  [
+   "blind2-047",
+   "telugu",
+   "incomplete_clause",
+   "exam form reject ayyindi kabatti"
+  ],
+  [
+   "blind2-055",
+   "bengali",
+   "hesitation",
+   "ektu opekkha korun, passbook ta anchhi"
+  ],
+  [
+   "blind2-063",
+   "bengali",
+   "complete",
+   "আমার ভাইয়ের কলেজের ফি জমা দেওয়া যাবে"
+  ],
+  [
+   "blind2-067",
+   "marathi",
+   "hesitation",
+   "thoda thamba, passbook kadhto"
+  ],
+  [
+   "blind2-069",
+   "marathi",
+   "incomplete_clause",
+   "mazhya bhavachya college shulka sathi"
+  ],
+  [
+   "blind2-075",
+   "marathi",
+   "complete",
+   "माझ्या भावाची कॉलेज फी भरता येईल का"
+  ],
+  [
+   "blind2-076",
+   "marathi",
+   "complete",
+   "maza juna number badla"
+  ],
+  [
+   "blind2-078",
+   "marathi",
+   "complete",
+   "mazi train kontya platform var yeil"
+  ],
+  [
+   "blind2-079",
+   "kannada",
+   "hesitation",
+   "swalpa iri, passbook tegitini"
+  ],
+  [
+   "blind2-081",
+   "kannada",
+   "incomplete_clause",
+   "nanna tammana college shulka gaagi"
+  ],
+  [
+   "blind2-090",
+   "kannada",
+   "complete",
+   "nanna railu yaava platform ge barutte"
+  ],
+  [
+   "blind2-091",
+   "malayalam",
+   "hesitation",
+   "kurachu nilkku, passbook edukkatte"
+  ],
+  [
+   "blind2-097",
+   "malayalam",
+   "short_complete",
+   "sheri nandi"
+  ],
+  [
+   "blind2-101",
+   "malayalam",
+   "complete",
+   "train ticket eppol confirm aakum"
+  ],
+  [
+   "blind2-103",
+   "gujarati",
+   "hesitation",
+   "thodu thobho, passbook kadhu chhu"
+  ],
+  [
+   "blind2-111",
+   "gujarati",
+   "complete",
+   "મારા ભાઈની કોલેજ ફી ભરી શકાય"
+  ],
+  [
+   "blind2-114",
+   "gujarati",
+   "complete",
+   "mari train kaya platform par aavse"
+  ],
+  [
+   "blind2-115",
+   "punjabi",
+   "hesitation",
+   "thoda ruko, passbook kadh reha haan"
+  ],
+  [
+   "blind2-117",
+   "punjabi",
+   "incomplete_clause",
+   "mere bhra di college fees layi"
+  ],
+  [
+   "blind2-126",
+   "punjabi",
+   "complete",
+   "meri train kihde platform te aavegi"
+  ],
+  [
+   "blind2-127",
+   "indian_english",
+   "hesitation",
+   "one moment, let me open my passbook"
+  ],
+  [
+   "blind2-130",
+   "indian_english",
+   "incomplete_clause",
+   "could you tell me whether the admit card"
+  ]
+ ]
+}
