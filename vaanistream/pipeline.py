@@ -1,4 +1,4 @@
-"""Naive sequential and VaaniStream v1-v12 voice pipelines."""
+"""Naive sequential and VaaniStream v1-v13 voice pipelines."""
 
 from __future__ import annotations
 
@@ -64,6 +64,7 @@ class PipelineMode(str, Enum):
     VAANISTREAM_V10 = "vaanistream_v10"
     VAANISTREAM_V11 = "vaanistream_v11"
     VAANISTREAM_V12 = "vaanistream_v12"
+    VAANISTREAM_V13 = "vaanistream_v13"
 
     @classmethod
     def parse(cls, mode: "PipelineMode | str") -> "PipelineMode":
@@ -73,6 +74,8 @@ class PipelineMode(str, Enum):
             canonical = canonical_mode(str(mode))
         if canonical == "naive":
             return cls.NAIVE
+        if canonical == "vaanistream_v13":
+            return cls.VAANISTREAM_V13
         if canonical == "vaanistream_v12":
             return cls.VAANISTREAM_V12
         if canonical == "vaanistream_v11":
@@ -157,12 +160,19 @@ def dropped_filler_hesitation(text: str) -> str | None:
 
 # v10 adds the 91.10 KB v3 neural voice activity detector on top of the v9 stack.
 # v11 keeps the v3 neural detector and overlaps streaming STT with the user speaking.
-NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12}
+NEURAL_VAD_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}
 # v12 uses the 91.10 KB v4 neural detector and closes the turn after 60 ms of silence.
-NEURAL_VAD_V4_MODES = {PipelineMode.VAANISTREAM_V12}
+NEURAL_VAD_V4_MODES = {PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}
 V12_EARLY_PAUSE_MS = 60
+# v13 keeps the 60 ms silence boundary for committing a turn, but sends the
+# realtime speech_end signal at the acoustic end of speech (60 ms earlier), so
+# Saaras starts finalizing sooner. A completion seen before the boundary is only
+# committed once the boundary passes; a hesitation hold seen before the boundary
+# is kept. V13_COMMIT_GUARD_MS can shorten the boundary for completions only.
+V13_SIGNAL_LEAD_MS = 60
+V13_COMMIT_GUARD_MS = 0
 # v9 and v10 share the local turn detector v2, prosody chunker and backchannel-aware barge-in.
-LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12}
+LOCAL_TURN_MODES = {PipelineMode.VAANISTREAM_V9, PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}
 PREFILL_MODES = {
     PipelineMode.VAANISTREAM_V6,
     PipelineMode.VAANISTREAM_V7,
@@ -171,6 +181,7 @@ PREFILL_MODES = {
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
     PipelineMode.VAANISTREAM_V12,
+    PipelineMode.VAANISTREAM_V13,
 }
 STREAM_STT_MODES = {
     PipelineMode.VAANISTREAM_V7,
@@ -179,6 +190,7 @@ STREAM_STT_MODES = {
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
     PipelineMode.VAANISTREAM_V12,
+    PipelineMode.VAANISTREAM_V13,
 }
 SMALL_FRAME_STT_MODES = {
     PipelineMode.VAANISTREAM_V8,
@@ -186,6 +198,7 @@ SMALL_FRAME_STT_MODES = {
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
     PipelineMode.VAANISTREAM_V12,
+    PipelineMode.VAANISTREAM_V13,
 }
 SHORT_PAUSE_VAD_MODES = {
     PipelineMode.VAANISTREAM_V5,
@@ -196,10 +209,11 @@ SHORT_PAUSE_VAD_MODES = {
     PipelineMode.VAANISTREAM_V10,
     PipelineMode.VAANISTREAM_V11,
     PipelineMode.VAANISTREAM_V12,
+    PipelineMode.VAANISTREAM_V13,
 }
 WS_TTS_MODES = SHORT_PAUSE_VAD_MODES
 # v10 and v11 share the dropped-filler hold, cross-script prefix keep and gated-audio release.
-V10_STACK_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12}
+V10_STACK_MODES = {PipelineMode.VAANISTREAM_V10, PipelineMode.VAANISTREAM_V11, PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}
 
 
 def script_family(text: str) -> str:
@@ -283,6 +297,8 @@ def dry_run_timings(mode: PipelineMode | str, index: int = 0) -> dict[str, float
     parsed = PipelineMode.parse(mode)
     if parsed == PipelineMode.NAIVE:
         key = "naive"
+    elif parsed == PipelineMode.VAANISTREAM_V13:
+        key = "vaanistream_v13"
     elif parsed == PipelineMode.VAANISTREAM_V12:
         key = "vaanistream_v12"
     elif parsed == PipelineMode.VAANISTREAM_V11:
@@ -355,6 +371,8 @@ class VoicePipeline:
     def _canonical_mode(self) -> str:
         if self.mode == PipelineMode.NAIVE:
             return "naive"
+        if self.mode == PipelineMode.VAANISTREAM_V13:
+            return "vaanistream_v13"
         if self.mode == PipelineMode.VAANISTREAM_V12:
             return "vaanistream_v12"
         if self.mode == PipelineMode.VAANISTREAM_V11:
@@ -412,12 +430,13 @@ class VoicePipeline:
         wants_neural = self.mode in NEURAL_VAD_MODES
         has_neural = isinstance(self.vad, NeuralStreamingVad)
         # Version 10 and version 11 already default to neural detector version 4
-        # after pull request #7. Version 12 also uses version 4, but with a
-        # 60 ms silence endpoint, so rebuild whenever that endpoint changes.
-        wants_v12_endpoint = self.mode == PipelineMode.VAANISTREAM_V12
+        # after pull request #7. Version 12 and version 13 also use version 4,
+        # but with a 60 ms silence endpoint, so rebuild whenever that endpoint
+        # changes.
+        wants_short_endpoint = self.mode in NEURAL_VAD_V4_MODES
         current_pause = getattr(getattr(self.vad, "config", None), "early_pause_ms", None)
-        has_v12_endpoint = current_pause == V12_EARLY_PAUSE_MS
-        if wants_neural != has_neural or (wants_neural and wants_v12_endpoint != has_v12_endpoint):
+        has_short_endpoint = current_pause == V12_EARLY_PAUSE_MS
+        if wants_neural != has_neural or (wants_neural and wants_short_endpoint != has_short_endpoint):
             self.vad = self._make_vad()
         if self.dry_run and self.mode != PipelineMode.NAIVE:
             self.prism.mock_latency_ms = mock_stage_timings(self._canonical_mode(), 0)["prism_ms"]
@@ -679,7 +698,7 @@ class VoicePipeline:
                         await emit({"type": "stt_partial", "text": text, "transport": "websocket"})
 
                     frame_ms = STT_FRAME_MS if self.mode in SMALL_FRAME_STT_MODES else 100
-                    if self.mode == PipelineMode.VAANISTREAM_V12:
+                    if self.mode in {PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}:
                         # v12: realtime Saaras socket, speech_end at the v4 neural
                         # endpoint (60 ms of silence), interim transcript when safe.
                         endpoint_at_ms = None
@@ -692,6 +711,14 @@ class VoicePipeline:
                             endpoint_ms=endpoint_at_ms,
                             decide=self._local_turn_decision,
                             chunk_ms=frame_ms,
+                            **(
+                                {
+                                    "signal_lead_ms": float(V13_SIGNAL_LEAD_MS),
+                                    "commit_guard_ms": float(V13_COMMIT_GUARD_MS),
+                                }
+                                if self.mode == PipelineMode.VAANISTREAM_V13
+                                else {}
+                            ),
                         )
                         telemetry.stt_connect_ms = stt.get("connect_ms")
                         telemetry.stt_segments = stt.get("segments")
@@ -700,6 +727,9 @@ class VoicePipeline:
                         telemetry.stt_final_transcript = stt.get("final_transcript")
                         telemetry.stt_endpoint_ms = stt.get("endpoint_ms")
                         telemetry.stt_final_after_endpoint_ms = stt.get("final_after_endpoint_ms")
+                        telemetry.stt_signal_after_endpoint_ms = stt.get("signal_after_endpoint_ms")
+                        telemetry.stt_signal_lead_ms = stt.get("signal_lead_ms")
+                        telemetry.stt_presignal_events = stt.get("presignal_events")
                         if stt.get("realtime_fallback"):
                             telemetry.errors.append(
                                 "realtime STT fell back: " + str(stt.get("realtime_fallback"))
@@ -1000,7 +1030,7 @@ class VoicePipeline:
                     latency_ms=latency_ms,
                 )
         if (
-            self.mode == PipelineMode.VAANISTREAM_V12
+            self.mode in {PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}
             and not decision.end_of_turn
             and reason == "floor-holding:continuation"
             and marathi_question_particle_final(transcript or "")
@@ -1026,7 +1056,7 @@ class VoicePipeline:
                 latency_ms=latency_ms,
             )
         if (
-            self.mode == PipelineMode.VAANISTREAM_V12
+            self.mode in {PipelineMode.VAANISTREAM_V12, PipelineMode.VAANISTREAM_V13}
             and not decision.end_of_turn
             and reason != "safety-timeout"
             and terminal_partial_word_complete(transcript or "")

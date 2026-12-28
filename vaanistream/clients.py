@@ -435,6 +435,8 @@ class SarvamClients:
         endpoint_ms: float | None = None,
         decide: Any = None,
         chunk_ms: int | None = None,
+        signal_lead_ms: float = 0.0,
+        commit_guard_ms: float = 0.0,
     ) -> dict[str, Any]:
         """v12: realtime Saaras socket with speech_end at the neural endpoint."""
         try:
@@ -442,6 +444,8 @@ class SarvamClients:
                 "language_code": language_code,
                 "endpoint_ms": endpoint_ms,
                 "decide": decide,
+                "signal_lead_ms": signal_lead_ms,
+                "commit_guard_ms": commit_guard_ms,
             }
             if chunk_ms is not None:
                 kwargs["chunk_ms"] = chunk_ms
