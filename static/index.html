@@ -6,15 +6,17 @@
   <title>VaaniStream</title>
   <style>
     :root {
-      --bg: #f4efe4;
-      --ink: #1d1a16;
-      --muted: #5d564c;
-      --line: #cfc4b0;
-      --card: #fffaf1;
-      --naive: #c4513a;
-      --opt: #2f6f4e;
-      --accent: #d9a441;
-      --chip: #efe4cf;
+      --bg: #10141c;
+      --ink: #eef2f7;
+      --muted: #93a0b5;
+      --line: #2a3344;
+      --card: #171d29;
+      --naive: #e07a5f;
+      --v1: #7aa2d6;
+      --v2: #3ecf8e;
+      --accent: #f2c14e;
+      --chip: #222b3b;
+      --warn: #f0b429;
     }
     * { box-sizing: border-box; }
     body {
@@ -28,41 +30,41 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 16px 22px;
+      padding: 14px 20px;
       border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
     }
     h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
     .toggle {
       display: flex;
+      flex-wrap: wrap;
       border: 1px solid var(--line);
-      border-radius: 999px;
-      overflow: hidden;
+      border-radius: 16px;
+      overflow: visible;
       background: var(--chip);
+      max-width: 100%;
     }
     .toggle button {
       border: 0;
       background: transparent;
-      padding: 8px 14px;
+      padding: 8px 12px;
       cursor: pointer;
       color: var(--muted);
     }
-    .toggle button.active {
-      background: var(--ink);
-      color: #fff;
-    }
-    .badge {
-      border: 1px solid #8fbf9f;
-      background: #e5f4ea;
-      color: #215c38;
+    .toggle button.active { background: var(--ink); color: #10141c; }
+    .badge, .replay {
       border-radius: 999px;
       padding: 6px 12px;
       font-size: 13px;
     }
+    .badge { border: 1px solid #2f6f4e; background: #163526; color: #9be7c0; }
+    .replay { border: 1px solid #8a6a1f; background: #3a2e12; color: #f2c14e; }
+    .live { border: 1px solid #2f6f4e; background: #163526; color: #9be7c0; }
     main {
       display: grid;
       grid-template-columns: 1.05fr 1fr;
       gap: 16px;
-      padding: 16px 22px 24px;
+      padding: 16px 20px 24px;
     }
     section {
       background: var(--card);
@@ -72,26 +74,27 @@
     }
     h2 {
       margin: 0 0 10px;
-      font-size: 13px;
+      font-size: 12px;
       letter-spacing: 0.08em;
       color: var(--muted);
     }
     .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
     button.action {
-      border: 1px solid var(--ink);
-      background: var(--ink);
-      color: white;
+      border: 1px solid #d7deea;
+      background: #d7deea;
+      color: #10141c;
       border-radius: 8px;
       padding: 8px 12px;
       cursor: pointer;
     }
-    button.ghost {
-      background: transparent;
+    button.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+    button.danger { background: #8d2d2d; border-color: #8d2d2d; color: white; }
+    select {
+      background: var(--chip);
       color: var(--ink);
-    }
-    button.danger {
-      background: #8d2d2d;
-      border-color: #8d2d2d;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
     }
     .prompt {
       width: 100%;
@@ -101,11 +104,13 @@
       border-radius: 8px;
       padding: 8px 10px;
       cursor: pointer;
+      color: var(--ink);
     }
+    .prompt.hesitation { border-style: dashed; color: #f2c14e; }
     .transcript, .reply {
       min-height: 72px;
       white-space: pre-wrap;
-      background: #fff;
+      background: #10141c;
       border: 1px dashed var(--line);
       border-radius: 8px;
       padding: 10px;
@@ -113,20 +118,35 @@
     }
     .prism {
       margin-top: 10px;
-      border: 1px solid #9bb4d4;
-      background: #eef4fb;
+      border: 1px solid #35527a;
+      background: #152033;
       border-radius: 8px;
       padding: 10px;
       font-variant-numeric: tabular-nums;
     }
+    .gauge-wrap { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+    .gauge {
+      width: 120px; height: 120px; border-radius: 50%;
+      background: conic-gradient(var(--v2) 0deg, #2a3344 0deg);
+      display: grid; place-items: center;
+      position: relative;
+    }
+    .gauge::after {
+      content: "";
+      position: absolute;
+      inset: 12px;
+      background: var(--card);
+      border-radius: 50%;
+    }
+    .gauge span { position: relative; z-index: 1; font-variant-numeric: tabular-nums; font-size: 18px; }
     .bar-wrap { margin: 10px 0 14px; }
-    .bar-label { font-size: 13px; margin-bottom: 4px; }
+    .bar-label { font-size: 13px; margin-bottom: 4px; color: var(--muted); }
     .bar {
       display: flex;
-      height: 28px;
+      height: 26px;
       border-radius: 6px;
       overflow: hidden;
-      background: #efe8da;
+      background: #10141c;
     }
     .seg { height: 100%; }
     .seg.vad { background: #c9b48a; }
@@ -134,7 +154,10 @@
     .seg.stt { background: #6aa37a; }
     .seg.llm { background: #d9a441; }
     .seg.tts { background: #c4513a; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .seg.overlap { background: repeating-linear-gradient(45deg, #3ecf8e, #3ecf8e 6px, #1f7a52 6px, #1f7a52 12px); }
+    .table-wrap { overflow-x: auto; max-width: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 1080px; }
+    main > section { min-width: 0; }
     th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: right; }
     th:first-child, td:first-child { text-align: left; }
     .status { color: var(--muted); font-size: 13px; }
@@ -145,8 +168,11 @@
       font-size: 12px;
       color: var(--muted);
     }
+    .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
     @media (max-width: 900px) {
       main { grid-template-columns: 1fr; }
+      .toggle { width: 100%; }
+      .toggle button { flex: 1 1 30%; }
     }
   </style>
 </head>
@@ -154,9 +180,17 @@
   <header>
     <h1>VaaniStream</h1>
     <div class="toggle" id="modeToggle">
-      <button data-mode="naive" id="modeNaive">Naive REST</button>
-      <button data-mode="vaanistream" id="modeOpt" class="active">VaaniStream</button>
+      <button data-mode="naive" id="modeNaive">Naive</button>
+      <button data-mode="vaanistream_v1" id="modeV1">v1 Serial</button>
+      <button data-mode="vaanistream_v2" id="modeV2">v2 Speculative</button>
+      <button data-mode="vaanistream_v3" id="modeV3">v3 Gated TTS</button>
+      <button data-mode="vaanistream_v4" id="modeV4">v4 Micro+Fast EOT</button>
+      <button data-mode="vaanistream_v5" id="modeV5">v5 Adaptive WS</button>
+      <button data-mode="vaanistream_v6" id="modeV6">v6 Pre-silence</button>
+      <button data-mode="vaanistream_v7" id="modeV7">v7 Stream STT</button>
+      <button data-mode="vaanistream_v8" id="modeV8" class="active">v8 Stability Gate</button>
     </div>
+    <div class="replay" id="runtimeBadge">Replay/Demo</div>
     <div class="badge" id="ttfaBadge">live TTFA: —</div>
   </header>
   <main>
@@ -164,6 +198,9 @@
       <h2>LIVE CALL / MIC + TRANSCRIPT</h2>
       <div class="status" id="connStatus">connecting…</div>
       <div class="row">
+        <label>Language
+          <select id="langSelect"></select>
+        </label>
         <button class="action" id="micBtn">Start mic</button>
         <button class="action danger" id="bargeBtn">Barge-in</button>
       </div>
@@ -171,45 +208,85 @@
       <div class="transcript" id="userText">User transcript will show here.</div>
       <div class="reply" id="botText">Assistant reply will show here.</div>
       <div class="prism" id="prismBox">Prism gate: waiting for a short pause.</div>
+      <div class="note" id="runtimeNote"></div>
       <div class="events" id="eventLog"></div>
     </section>
     <section>
-      <h2>LATENCY WATERFALL (naive vs VaaniStream)</h2>
+      <h2>8-MODE WATERFALL · NAIVE vs V1–V7</h2>
+      <div class="gauge-wrap">
+        <div class="gauge" id="ttfaGauge"><span id="gaugeValue">—</span></div>
+        <div>
+          <div class="bar-label" id="gaugeCaption">TTFA gauge fills as the active mode reports first audio.</div>
+          <div class="note">v7 streams audio into Saaras while the user is speaking, measures only post-speech STT finalization, and normalizes ASR punctuation before hesitation gating. Prefill still starts from a stable partial.</div>
+        </div>
+      </div>
       <div class="bar-wrap">
         <div class="bar-label" id="naiveLabel">Naive sequential: —</div>
         <div class="bar" id="naiveBar"></div>
       </div>
       <div class="bar-wrap">
-        <div class="bar-label" id="optLabel">VaaniStream: —</div>
-        <div class="bar" id="optBar"></div>
+        <div class="bar-label" id="v1Label">v1 serial Prism + clause TTS: —</div>
+        <div class="bar" id="v1Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v2Label">v2 speculative parallel: —</div>
+        <div class="bar" id="v2Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v3Label">v3 gated speculative TTS: —</div>
+        <div class="bar" id="v3Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v4Label">v4 micro-chunk + fast EOT: —</div>
+        <div class="bar" id="v4Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v5Label">v5 90 ms + adaptive WS TTS: —</div>
+        <div class="bar" id="v5Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v6Label">v6 pre-silence prefill: —</div>
+        <div class="bar" id="v6Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v7Label">v7 streaming STT: —</div>
+        <div class="bar" id="v7Bar"></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label" id="v8Label">v8 stability-gated TTS: —</div>
+        <div class="bar" id="v8Bar"></div>
       </div>
       <h2>PER-STAGE NUMBERS</h2>
+      <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>stage</th><th>naive p50</th><th>vs p50</th><th>naive p95</th><th>vs p95</th></tr>
+          <tr><th>stage</th><th>naive p50</th><th>v1 p50</th><th>v2 p50</th><th>v3 p50</th><th>v4 p50</th><th>v5 p50</th><th>v6 p50</th><th>v7 p50</th><th>v8 p50</th><th>naive p95</th><th>v1 p95</th><th>v2 p95</th><th>v3 p95</th><th>v4 p95</th><th>v5 p95</th><th>v6 p95</th><th>v7 p95</th><th>v8 p95</th></tr>
         </thead>
         <tbody id="stageTable">
-          <tr><td colspan="5">Run a turn or the benchmark to fill this table.</td></tr>
+          <tr><td colspan="19">Run a turn or the 9-way benchmark to fill this table.</td></tr>
         </tbody>
       </table>
+      </div>
       <div class="row" style="margin-top:12px">
-        <button class="action ghost" id="benchBtn">Run comparison bench</button>
+        <button class="action ghost" id="benchBtn">Run 9-way bench</button>
         <button class="action ghost" id="exportBtn">Export JSON</button>
       </div>
     </section>
   </main>
   <script>
     const state = {
-      mode: "vaanistream",
+      mode: "vaanistream_v8",
+      language: "hi-IN",
       ws: null,
       micOn: false,
       audioCtx: null,
       processor: null,
       source: null,
       stream: null,
-      lastTelemetry: { naive: null, vaanistream: null },
+      lastTelemetry: { naive: null, vaanistream_v1: null, vaanistream_v2: null, vaanistream_v3: null, vaanistream_v4: null, vaanistream_v5: null, vaanistream_v6: null, vaanistream_v7: null, vaanistream_v8: null },
       lastBench: null,
       playback: null,
+      replay: true,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -241,8 +318,43 @@
     function setMode(mode) {
       state.mode = mode;
       $("modeNaive").classList.toggle("active", mode === "naive");
-      $("modeOpt").classList.toggle("active", mode === "vaanistream");
+      $("modeV1").classList.toggle("active", mode === "vaanistream_v1");
+      $("modeV2").classList.toggle("active", mode === "vaanistream_v2");
+      $("modeV3").classList.toggle("active", mode === "vaanistream_v3");
+      $("modeV4").classList.toggle("active", mode === "vaanistream_v4");
+      $("modeV5").classList.toggle("active", mode === "vaanistream_v5");
+      $("modeV6").classList.toggle("active", mode === "vaanistream_v6");
+      $("modeV7").classList.toggle("active", mode === "vaanistream_v7");
+      $("modeV8").classList.toggle("active", mode === "vaanistream_v8");
       send({ type: "set_mode", mode });
+    }
+
+    function fillLanguages(languages) {
+      const sel = $("langSelect");
+      sel.innerHTML = "";
+      for (const lang of languages || []) {
+        const opt = document.createElement("option");
+        opt.value = lang.code;
+        opt.textContent = `${lang.name} · ${lang.mix} (${lang.code})`;
+        sel.appendChild(opt);
+      }
+      sel.value = state.language;
+    }
+
+    function fillPrompts(prompts) {
+      const row = $("promptRow");
+      row.innerHTML = "";
+      for (const prompt of prompts || []) {
+        const btn = document.createElement("button");
+        btn.className = "prompt" + (prompt.eot ? "" : " hesitation");
+        btn.textContent = (prompt.eot ? "EOT · " : "Hesitation · ") + prompt.text;
+        btn.onclick = () => {
+          $("userText").textContent = prompt.text;
+          $("botText").textContent = "";
+          send({ type: "test_turn", id: prompt.id });
+        };
+        row.appendChild(btn);
+      }
     }
 
     function renderBar(el, tel, maxMs) {
@@ -250,14 +362,15 @@
       if (!tel) return;
       const stages = [
         ["vad", tel.vad_ms],
-        ["prism", tel.prism_ms],
         ["stt", tel.stt_ms],
+        ["prism", tel.prism_ms],
         ["llm", tel.llm_ttft_ms],
         ["tts", tel.tts_ttfb_ms],
       ];
       for (const [name, value] of stages) {
         const seg = document.createElement("div");
-        seg.className = `seg ${name}`;
+        const overlap = name === "prism" && (tel.mode === "vaanistream_v2" || tel.mode === "vaanistream_v3" || tel.mode === "vaanistream_v5" || tel.mode === "vaanistream_v6" || tel.mode === "vaanistream_v7" || tel.mode === "vaanistream_v8" || (tel.mode === "vaanistream_v4" && !tel.fast_path));
+        seg.className = `seg ${overlap ? "overlap" : name}`;
         const width = Math.max(2, ((value || 0) / maxMs) * 100);
         seg.style.width = `${width}%`;
         seg.title = `${name}: ${value ?? "n/a"} ms`;
@@ -265,26 +378,85 @@
       }
     }
 
+    function setGauge(ttfa, mode) {
+      if (ttfa == null) return;
+      const max = 6000;
+      const pct = Math.max(0, Math.min(1, 1 - (Number(ttfa) / max)));
+      const deg = Math.round(pct * 360);
+      $("ttfaGauge").style.background = `conic-gradient(#3ecf8e ${deg}deg, #2a3344 0deg)`;
+      $("gaugeValue").textContent = `${Number(ttfa).toFixed(0)} ms`;
+      $("gaugeCaption").textContent = `Active TTFA ${Number(ttfa).toFixed(1)} ms (${mode || state.mode})`;
+    }
+
     function renderTelemetry(tel) {
-      state.lastTelemetry[tel.mode] = tel;
+      const mode = tel.mode === "vaanistream" ? "vaanistream_v1" : tel.mode;
+      state.lastTelemetry[mode] = tel;
       const naive = state.lastTelemetry.naive;
-      const opt = state.lastTelemetry.vaanistream;
-      const maxMs = Math.max(
-        400,
-        naive?.ttfa_ms || 0,
-        opt?.ttfa_ms || 0,
-        1800
-      );
-      $("naiveLabel").textContent = naive
-        ? `Naive sequential: ${naive.ttfa_ms?.toFixed?.(1) ?? naive.ttfa_ms} ms TTFA`
-        : "Naive sequential: —";
-      $("optLabel").textContent = opt
-        ? `VaaniStream: ${opt.ttfa_ms?.toFixed?.(1) ?? opt.ttfa_ms} ms TTFA`
-        : "VaaniStream: —";
+      const v1 = state.lastTelemetry.vaanistream_v1;
+      const v2 = state.lastTelemetry.vaanistream_v2;
+      const v3 = state.lastTelemetry.vaanistream_v3;
+      const v4 = state.lastTelemetry.vaanistream_v4;
+      const v5 = state.lastTelemetry.vaanistream_v5;
+      const v6 = state.lastTelemetry.vaanistream_v6;
+      const v7 = state.lastTelemetry.vaanistream_v7;
+      const v8 = state.lastTelemetry.vaanistream_v8;
+      const maxMs = Math.max(400, naive?.ttfa_ms || 0, v1?.ttfa_ms || 0, v2?.ttfa_ms || 0, v3?.ttfa_ms || 0, v4?.ttfa_ms || 0, v5?.ttfa_ms || 0, v6?.ttfa_ms || 0, v7?.ttfa_ms || 0, v8?.ttfa_ms || 0, 5200);
+      $("naiveLabel").textContent = naive ? `Naive sequential: ${Number(naive.ttfa_ms).toFixed(1)} ms TTFA` : "Naive sequential: —";
+      $("v1Label").textContent = v1 ? `v1 serial Prism + clause TTS: ${Number(v1.ttfa_ms).toFixed(1)} ms TTFA` : "v1 serial Prism + clause TTS: —";
+      $("v2Label").textContent = v2
+        ? `v2 speculative parallel: ${v2.ttfa_ms == null ? "cancelled" : Number(v2.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v2.prism_overlap_ms ? ` · overlap ${Number(v2.prism_overlap_ms).toFixed(0)} ms` : "") +
+          (v2.speculative_cancels ? ` · wasted tokens ${v2.wasted_tokens}` : "")
+        : "v2 speculative parallel: —";
+      $("v3Label").textContent = v3
+        ? `v3 gated speculative TTS: ${v3.ttfa_ms == null ? "cancelled" : Number(v3.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v3.tts_wait_after_eot_ms != null ? ` · TTS wait after EOT ${Number(v3.tts_wait_after_eot_ms).toFixed(0)} ms` : "") +
+          (v3.speculative_cancels ? ` · wasted tokens ${v3.wasted_tokens} · wasted TTS chars ${v3.wasted_tts_chars}` : "")
+        : "v3 gated speculative TTS: —";
+      $("v4Label").textContent = v4
+        ? `v4 micro-chunk + fast EOT: ${v4.ttfa_ms == null ? "cancelled" : Number(v4.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v4.fast_path ? " · fast path" : " · prism route") +
+          (v4.speculative_cancels ? ` · wasted tokens ${v4.wasted_tokens} · wasted TTS chars ${v4.wasted_tts_chars}` : "")
+        : "v4 micro-chunk + fast EOT: —";
+      $("v5Label").textContent = v5
+        ? `v5 90 ms + adaptive WS TTS: ${v5.ttfa_ms == null ? "cancelled" : Number(v5.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v5.tts_wait_after_eot_ms != null ? ` · TTS wait after EOT ${Number(v5.tts_wait_after_eot_ms).toFixed(0)} ms` : "") +
+          (v5.speculative_cancels ? ` · wasted tokens ${v5.wasted_tokens} · wasted TTS chars ${v5.wasted_tts_chars}` : "")
+        : "v5 90 ms + adaptive WS TTS: —";
+      $("v6Label").textContent = v6
+        ? `v6 pre-silence prefill: ${v6.ttfa_ms == null ? "cancelled" : Number(v6.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v6.prefix_drift_cancels ? ` · prefix drift ${v6.prefix_drift_cancels}` : "") +
+          (v6.speculative_cancels ? ` · wasted tokens ${v6.wasted_tokens} · wasted TTS chars ${v6.wasted_tts_chars}` : "")
+        : "v6 pre-silence prefill: —";
+      $("v7Label").textContent = v7
+        ? `v7 streaming STT: ${v7.ttfa_ms == null ? "cancelled" : Number(v7.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v7.stt_ms != null ? ` · STT finalize ${Number(v7.stt_ms).toFixed(0)} ms` : "") +
+          (v7.stt_transport ? ` · ${v7.stt_transport}` : "") +
+          (v7.speculative_cancels ? ` · wasted tokens ${v7.wasted_tokens} · wasted TTS chars ${v7.wasted_tts_chars}` : "")
+        : "v7 streaming STT: —";
+      $("v8Label").textContent = v8
+        ? `v8 stability-gated TTS: ${v8.ttfa_ms == null ? "cancelled" : Number(v8.ttfa_ms).toFixed(1) + " ms TTFA"}` +
+          (v8.stt_frame_ms ? ` · ${v8.stt_frame_ms} ms frames` : "") +
+          (v8.stability_reason ? ` · gate ${v8.stability_reason}` : "") +
+          (v8.speculative_cancels ? ` · wasted tokens ${v8.wasted_tokens} · wasted TTS chars ${v8.wasted_tts_chars}` : "")
+        : "v8 stability-gated TTS: —";
       renderBar($("naiveBar"), naive, maxMs);
-      renderBar($("optBar"), opt, maxMs);
+      renderBar($("v1Bar"), v1, maxMs);
+      renderBar($("v2Bar"), v2, maxMs);
+      renderBar($("v3Bar"), v3, maxMs);
+      renderBar($("v4Bar"), v4, maxMs);
+      renderBar($("v5Bar"), v5, maxMs);
+      renderBar($("v6Bar"), v6, maxMs);
+      renderBar($("v7Bar"), v7, maxMs);
+      renderBar($("v8Bar"), v8, maxMs);
       if (tel.ttfa_ms != null) {
-        $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${tel.mode})`;
+        $("ttfaBadge").textContent = `live TTFA: ${Number(tel.ttfa_ms).toFixed(0)} ms (${mode})`;
+        setGauge(tel.ttfa_ms, mode);
+      } else if (tel.speculative_cancels) {
+        $("ttfaBadge").textContent = `speculative cancel · wasted ${tel.wasted_tokens} tokens`;
+        $("gaugeValue").textContent = "cancel";
+        $("ttfaGauge").style.background = "conic-gradient(#f2c14e 360deg, #2a3344 0deg)";
+        $("gaugeCaption").textContent = `Speculative cancel · wasted ${tel.wasted_tokens} tokens · TTS chars ${tel.wasted_tts_chars || 0}`;
       }
       if (tel.transcript) $("userText").textContent = tel.transcript;
       if (tel.reply) $("botText").textContent = tel.reply;
@@ -292,33 +464,43 @@
 
     function renderBench(payload) {
       state.lastBench = payload;
-      const rows = ["vad_ms", "prism_ms", "stt_ms", "llm_ttft_ms", "tts_ttfb_ms", "ttfa_ms"];
+      const rows = ["vad_ms", "prism_ms", "prism_overlap_ms", "stt_ms", "llm_ttft_ms", "tts_ttfb_ms", "tts_wait_after_eot_ms", "ttfa_ms"];
       const body = $("stageTable");
       body.innerHTML = "";
       for (const key of rows) {
         const n = payload.naive.summary[key];
-        const v = payload.vaanistream.summary[key];
+        const v1 = payload.vaanistream_v1.summary[key];
+        const v2 = payload.vaanistream_v2.summary[key];
+        const v3 = payload.vaanistream_v3.summary[key];
+        const v4 = payload.vaanistream_v4.summary[key];
+        const v5 = payload.vaanistream_v5.summary[key];
+        const v6 = payload.vaanistream_v6.summary[key];
+        const v7 = payload.vaanistream_v7.summary[key];
+        const v8 = payload.vaanistream_v8.summary[key];
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v.p95)}</td>`;
+        tr.innerHTML = `<td>${key}</td><td>${fmt(n.p50)}</td><td>${fmt(v1.p50)}</td><td>${fmt(v2.p50)}</td><td>${fmt(v3.p50)}</td><td>${fmt(v4.p50)}</td><td>${fmt(v5.p50)}</td><td>${fmt(v6.p50)}</td><td>${fmt(v7.p50)}</td><td>${fmt(v8.p50)}</td><td>${fmt(n.p95)}</td><td>${fmt(v1.p95)}</td><td>${fmt(v2.p95)}</td><td>${fmt(v3.p95)}</td><td>${fmt(v4.p95)}</td><td>${fmt(v5.p95)}</td><td>${fmt(v6.p95)}</td><td>${fmt(v7.p95)}</td><td>${fmt(v8.p95)}</td>`;
         body.appendChild(tr);
       }
-      const naiveTurn = payload.naive.turns[0];
-      const optTurn = payload.vaanistream.turns[0];
-      if (naiveTurn) {
-        state.lastTelemetry.naive = naiveTurn;
-      }
-      if (optTurn) {
-        state.lastTelemetry.vaanistream = optTurn;
-      }
-      const maxMs = Math.max(400, naiveTurn?.ttfa_ms || 0, optTurn?.ttfa_ms || 0, 1800);
-      $("naiveLabel").textContent = naiveTurn
-        ? `Naive sequential: ${Number(naiveTurn.ttfa_ms).toFixed(1)} ms TTFA`
-        : "Naive sequential: —";
-      $("optLabel").textContent = optTurn
-        ? `VaaniStream: ${Number(optTurn.ttfa_ms).toFixed(1)} ms TTFA`
-        : "VaaniStream: —";
-      renderBar($("naiveBar"), naiveTurn, maxMs);
-      renderBar($("optBar"), optTurn, maxMs);
+      const naiveTurn = (payload.naive.turns || []).find((t) => t.kind !== "hesitation");
+      const v1Turn = (payload.vaanistream_v1.turns || []).find((t) => t.kind !== "hesitation");
+      const v2Turn = (payload.vaanistream_v2.turns || []).find((t) => t.kind !== "hesitation");
+      const v3Turn = (payload.vaanistream_v3.turns || []).find((t) => t.kind !== "hesitation");
+      const v4Turn = (payload.vaanistream_v4.turns || []).find((t) => t.kind !== "hesitation");
+      const v5Turn = (payload.vaanistream_v5.turns || []).find((t) => t.kind !== "hesitation");
+      const v6Turn = (payload.vaanistream_v6.turns || []).find((t) => t.kind !== "hesitation");
+      const v7Turn = (payload.vaanistream_v7.turns || []).find((t) => t.kind !== "hesitation");
+      const v8Turn = (payload.vaanistream_v8.turns || []).find((t) => t.kind !== "hesitation");
+      if (naiveTurn) state.lastTelemetry.naive = naiveTurn;
+      if (v1Turn) state.lastTelemetry.vaanistream_v1 = v1Turn;
+      if (v2Turn) state.lastTelemetry.vaanistream_v2 = v2Turn;
+      if (v3Turn) state.lastTelemetry.vaanistream_v3 = v3Turn;
+      if (v4Turn) state.lastTelemetry.vaanistream_v4 = v4Turn;
+      if (v5Turn) state.lastTelemetry.vaanistream_v5 = v5Turn;
+      if (v6Turn) state.lastTelemetry.vaanistream_v6 = v6Turn;
+      if (v7Turn) state.lastTelemetry.vaanistream_v7 = v7Turn;
+      if (v8Turn) state.lastTelemetry.vaanistream_v8 = v8Turn;
+      if (v8Turn) renderTelemetry(v8Turn);
+      logEvent(`bench v8 ttfa=${payload.vaanistream_v8.summary.ttfa_ms.p50} stt=${payload.vaanistream_v8.summary.stt_ms.p50} wasted_tts_chars=${payload.vaanistream_v8.summary.wasted_tts_chars}`);
     }
 
     function fmt(value) {
@@ -346,22 +528,20 @@
 
     function onEvent(msg) {
       if (msg.type === "hello") {
-        $("connStatus").textContent = msg.dry_run
-          ? "connected · dry-run (no API key needed)"
+        state.replay = !!msg.replay;
+        $("runtimeBadge").textContent = msg.replay ? "Replay/Demo — not live Sarvam" : "Live Sarvam APIs";
+        $("runtimeBadge").className = msg.replay ? "replay" : "badge live";
+        $("connStatus").textContent = msg.replay
+          ? "connected · Replay/Demo mode (no SARVAM_API_KEY)"
           : "connected · live Sarvam APIs";
-        const row = $("promptRow");
-        row.innerHTML = "";
-        for (const prompt of msg.prompts || []) {
-          const btn = document.createElement("button");
-          btn.className = "prompt";
-          btn.textContent = prompt.text;
-          btn.onclick = () => {
-            $("userText").textContent = prompt.text;
-            $("botText").textContent = "";
-            send({ type: "test_turn", id: prompt.id });
-          };
-          row.appendChild(btn);
-        }
+        $("runtimeNote").textContent = msg.note || "";
+        fillLanguages(msg.languages);
+        fillPrompts(msg.prompts);
+        return;
+      }
+      if (msg.type === "language") {
+        state.language = msg.language;
+        fillPrompts(msg.prompts);
         return;
       }
       if (msg.type === "vad") {
@@ -370,7 +550,74 @@
       }
       if (msg.type === "prism") {
         $("prismBox").textContent =
-          `Prism gate: end_of_turn=${msg.end_of_turn}  lang=${msg.language}  interrupt=${msg.interrupt}  ${msg.latency_ms} ms  source=${msg.source}`;
+          `Prism gate: end_of_turn=${msg.end_of_turn}  lang=${msg.language}  interrupt=${msg.interrupt}  ${msg.latency_ms} ms  source=${msg.source}  complete=${msg.complete}`;
+        return;
+      }
+      if (msg.type === "local_eot") {
+        logEvent(`local EOT confidence=${msg.confidence} fast_path=${msg.fast_path} reason=${msg.reason}`);
+        return;
+      }
+      if (msg.type === "fast_path") {
+        $("prismBox").textContent = `Fast path: skipped Prism · confidence=${msg.confidence} · ${msg.reason}`;
+        logEvent("v4 fast path: Prism skipped");
+        return;
+      }
+      if (msg.type === "prism_route") {
+        logEvent(`v4 routed to Prism: ${msg.reason}`);
+        return;
+      }
+      if (msg.type === "micro_chunk") {
+        logEvent(`micro-chunk: ${msg.text}`);
+        return;
+      }
+      if (msg.type === "stt_partial") {
+        logEvent(`stt partial (${msg.transport}): ${msg.text}`);
+        return;
+      }
+      if (msg.type === "stability_gate") {
+        logEvent(`v8 stability gate opened=${msg.opened} reason=${msg.reason}`);
+        return;
+      }
+      if (msg.type === "tts_stability_hold") {
+        logEvent(`v8 held TTS until partials stabilize: ${msg.clause}`);
+        return;
+      }
+      if (msg.type === "presilence_prefill") {
+        logEvent(`${state.mode} pre-silence prefill lead=${msg.lead_ms} ms partial=${msg.partial}`);
+        return;
+      }
+      if (msg.type === "prefix_drift") {
+        logEvent(`v6 prefix drift, re-issuing on final transcript`);
+        return;
+      }
+      if (msg.type === "speculative_start") {
+        logEvent(`${state.mode}: Prism + speculative LLM prefill started together`);
+        $("botText").textContent = "";
+        return;
+      }
+      if (msg.type === "llm_token_buffered") {
+        logEvent(`buffered token ${msg.n}: ${msg.text}`);
+        return;
+      }
+      if (msg.type === "speculative_confirm") {
+        logEvent(`Prism confirmed EOT, flushing ${msg.buffered_tokens} buffered tokens`);
+        return;
+      }
+      if (msg.type === "speculative_cancel") {
+        $("botText").textContent = "(speculation cancelled — mid-utterance hesitation)";
+        logEvent(`speculative cancel, wasted_tokens=${msg.wasted_tokens} wasted_tts_chars=${msg.wasted_tts_chars || 0}`);
+        return;
+      }
+      if (msg.type === "speculative_tts_start") {
+        logEvent(`${state.mode} speculative TTS start (gated=${msg.gated}): ${msg.clause}`);
+        return;
+      }
+      if (msg.type === "playback_gate_open") {
+        logEvent(`playback gate open, releasing ${msg.gated_audio_chunks} gated chunks`);
+        return;
+      }
+      if (msg.type === "eot_reject") {
+        $("botText").textContent = "(Prism rejected EOT — waiting for the rest of the turn)";
         return;
       }
       if (msg.type === "transcript") {
@@ -386,18 +633,26 @@
         return;
       }
       if (msg.type === "audio" && msg.data) {
+        if (msg.gated) {
+          logEvent("held gated audio until Prism confirm");
+          return;
+        }
         if (msg.first) logEvent("first audio chunk");
         playWavBase64(msg.data);
         return;
       }
       if (msg.type === "telemetry") {
         renderTelemetry(msg);
-        logEvent(`telemetry ${msg.mode} ttfa=${msg.ttfa_ms}`);
+        logEvent(`telemetry ${msg.mode} ttfa=${msg.ttfa_ms} overlap=${msg.prism_overlap_ms}`);
         return;
       }
-      if (msg.type === "barge_in" || msg.type === "cancelled") {
+      if (msg.type === "barge_in_ack" || msg.type === "barge_in" || msg.type === "cancelled") {
         if (state.playback) state.playback.pause();
-        logEvent(`barge-in ${msg.barge_in_ms ?? ""} ms`);
+        const leaked = msg.leaked_tasks != null ? ` leaked=${msg.leaked_tasks}` : "";
+        logEvent(`barge-in ack ${msg.barge_in_ms ?? ""} ms${leaked}`);
+        if (msg.barge_in_ms != null) {
+          $("ttfaBadge").textContent = `barge-in cancel: ${Number(msg.barge_in_ms).toFixed(1)} ms`;
+        }
         return;
       }
       if (msg.type === "benchmark") {
@@ -414,9 +669,7 @@
       const ratio = inputRate / 16000;
       const outLen = Math.floor(float32.length / ratio);
       const out = new Float32Array(outLen);
-      for (let i = 0; i < outLen; i++) {
-        out[i] = float32[Math.floor(i * ratio)];
-      }
+      for (let i = 0; i < outLen; i++) out[i] = float32[Math.floor(i * ratio)];
       return out;
     }
 
@@ -470,13 +723,24 @@
     }
 
     $("modeNaive").onclick = () => setMode("naive");
-    $("modeOpt").onclick = () => setMode("vaanistream");
+    $("modeV1").onclick = () => setMode("vaanistream_v1");
+    $("modeV2").onclick = () => setMode("vaanistream_v2");
+    $("modeV3").onclick = () => setMode("vaanistream_v3");
+    $("modeV4").onclick = () => setMode("vaanistream_v4");
+    $("modeV5").onclick = () => setMode("vaanistream_v5");
+    $("modeV6").onclick = () => setMode("vaanistream_v6");
+    $("modeV7").onclick = () => setMode("vaanistream_v7");
+    $("modeV8").onclick = () => setMode("vaanistream_v8");
+    $("langSelect").onchange = (ev) => {
+      state.language = ev.target.value;
+      send({ type: "set_language", language: state.language });
+    };
     $("micBtn").onclick = () => (state.micOn ? stopMic() : startMic().catch((err) => logEvent(String(err))));
     $("bargeBtn").onclick = () => {
       if (state.playback) state.playback.pause();
       send({ type: "barge_in" });
     };
-    $("benchBtn").onclick = () => send({ type: "run_benchmark" });
+    $("benchBtn").onclick = () => send({ type: "run_benchmark", language: null });
     $("exportBtn").onclick = async () => {
       const payload = state.lastBench || state.lastTelemetry;
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });

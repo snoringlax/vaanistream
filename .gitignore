@@ -35,6 +35,7 @@ htmlcov/
 # Benchmark output
 results/*.json
 results/*.md
+results/audio_cache/
 
 # Neural voice activity detector artifacts and downloads
 neural_vad/artifacts/
