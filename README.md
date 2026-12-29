@@ -1,10 +1,157 @@
 # VaaniStream
 
-VaaniStream is a low-latency voice-to-voice runtime and latency bench for Indian-language voice agents. Day 2 made clause TTS faster than the naive REST path. Day 3 took `sarvam-prism` off the serial critical path. v3 starts TTS before Prism returns and holds playback until end-of-turn is confirmed.
+VaaniStream is a low-latency voice-to-voice runtime for Indian-language voice agents. A speaker talks in Hindi, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, or Odia. VaaniStream detects when speech has ended, transcribes it, decides whether the turn is finished or only a hesitation, generates a short spoken reply, and plays that reply back.
+
+The current engine is **Version 13**. On a live 21-turn run across those 10 languages, median time to first audio is **308.02 ms**, versus **2,460.79 ms** for a naive serial pipeline.
+
+**Demo video:** [PLACEHOLDER — add demo video URL]
 
 ![VaaniStream blueprint sketch](docs/blueprint-sketch.png)
 
-## Day 2 live bottleneck
+## Version 13 live results
+
+Source: `results/compare_v13_neural_vad.json`. Live Sarvam speech-to-speech, 21 turns (11 complete turns and 10 hesitations) across 10 Indian languages. Every Version 13 turn used neural voice activity detector v4 (`neural_v4`).
+
+| Path | Median time to first audio | 95th percentile | Hesitations held |
+| --- | --- | --- | --- |
+| Naive serial | 2,460.79 ms | 3,995.73 ms | 0/10 |
+| VaaniStream v13 | **308.02 ms** | **344.62 ms** | **10/10** |
+
+All 11 complete turns finished under 400 ms. The slowest complete turn was the Hindi cab booking at **361.26 ms**.
+
+Median Version 13 breakdown on the complete turns:
+
+| Stage | Median |
+| --- | --- |
+| Voice-detector wait | 60 ms |
+| Saaras recognition | 247.61 ms |
+| Local turn decision | 0.53 ms |
+
+Version 13 sends Sarvam's realtime `speech_end` signal at the acoustic end of speech, about 60 ms before the silence commit boundary. The reply still waits for that 60 ms boundary, and a hesitation heard before the boundary still holds the reply.
+
+### Version progression (median time to first audio)
+
+Same live 21-turn suite (`results/compare_v13_neural_vad.json`):
+
+| Version | Median ms |
+| --- | --- |
+| Naive | 2460.79 |
+| v7 | 1409.62 |
+| v8 | 1532.06 |
+| v9 | 1556.38 |
+| v10 | 1186.39 |
+| v11 | 607.08 |
+| v12 | 377.26 |
+| **v13** | **308.02** |
+
+## Neural voice activity detector v4
+
+The live detector is `vaanistream/models/vad_v4_int8.onnx`: **91.10 KB** (93,286 bytes, INT8, 68,793 parameters), versus Silero at **2,152 KB**.
+
+On 45.67 hours of test audio (`results/endurance_benchmark_v4.json`):
+
+| Measure | VaaniStream v4 | Silero |
+| --- | --- | --- |
+| ROC AUC | 0.9503 | 0.9163 |
+| F1 at threshold 0.5 | 0.8669 | 0.8351 |
+| Pure-noise false alarms | 4.15% | 10.70% |
+| Speech missed at threshold 0.5 | 6.73% | 2.59% |
+
+Silero misses less speech (2.59% vs 6.73% at threshold 0.5). Version 4 is smaller, ranks speech higher overall, and false-alarms less on pure noise.
+
+## Turn detector versus LiveKit
+
+On the 21 scripted Indian-language turns:
+
+| System | Correct | Median decision | Size |
+| --- | --- | --- | --- |
+| VaaniStream | **21/21** | **0.23 ms** | 15.02 KB weights |
+| LiveKit v1 Mini (audio) | 19/21 | 143.2 ms | 94.52 MB |
+| LiveKit text model | 11/21 | — | — |
+
+On 120 unseen Google FLEURS clips, VaaniStream and LiveKit Mini tied at **71/120**. On the Hindi subset, VaaniStream scored **21/30** versus LiveKit Mini **19/30**. Known failure: the recognizer added sentence punctuation on **43 of 60** unfinished clips, and a text-only turn decision then treated those clips as finished.
+
+## Sarvam products used
+
+| Product | Role in VaaniStream |
+| --- | --- |
+| **Saaras** (`saaras:v4`) | Speech recognition. Version 13 uses the realtime socket `wss://api.sarvam.ai/speech-to-text-realtime/ws`. |
+| **Sarvam 105B** (`sarvam-105b-conversations`) | Reply generation. |
+| **Bulbul** (`bulbul:v4-flash`) | Speech synthesis for the spoken reply. |
+| **Sarvam Prism** (`sarvam-prism`) | Cloud end-of-turn check in earlier versions. Version 13 decides the turn locally. |
+
+## Languages
+
+`hi-IN`, `ta-IN`, `te-IN`, `kn-IN`, `bn-IN`, `mr-IN`, `gu-IN`, `ml-IN`, `pa-IN`, `od-IN`
+
+Each language has a complete-turn preset and a mid-sentence hesitation preset.
+
+## How to run
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+**Replay mode needs no API key.** Start the local UI:
+
+```bash
+python3 server.py
+# open http://127.0.0.1:8000
+```
+
+Without `SARVAM_API_KEY` the server stays in **Replay/Demo** mode and labels itself that way.
+
+**Live mode:** set `SARVAM_API_KEY` (environment variable or a `.env` file) and the same process switches to live Sarvam APIs.
+
+```bash
+export SARVAM_API_KEY="your-key"
+python3 server.py
+```
+
+Offline mock bench (no API key):
+
+```bash
+python3 benchmark_compare.py --mock
+```
+
+Live bench (needs `SARVAM_API_KEY`):
+
+```bash
+python3 benchmark_compare.py --live
+python3 benchmark_compare.py --audio-live --language hi-IN,ta-IN,te-IN,kn-IN
+```
+
+Health check: `GET /health`. Runtime label: `GET /api/runtime`. Languages: `GET /api/languages`. Demo turn: `GET /api/demo`. Voice socket: `/ws/voice`.
+
+### Docker
+
+```bash
+docker build -t vaanistream .
+docker run --rm -p 8000:8000 -e PORT=8000 vaanistream
+# live:
+docker run --rm -p 8000:8000 -e SARVAM_API_KEY="$SARVAM_API_KEY" vaanistream
+```
+
+The container binds `0.0.0.0` and reads `$PORT` (default 8000).
+
+## Tests
+
+```bash
+pytest
+python3 benchmark_compare.py --mock
+```
+
+CI runs the same two commands on push and pull request. `test_health_and_demo_routes` expects replay mode, so run pytest without `SARVAM_API_KEY`.
+
+A trainable streaming neural voice activity detector lives in `neural_vad/`. See `neural_vad/README.md` for the synthetic smoke run and the full training path.
+
+## Version history
+
+Older Day 2 numbers (around 5,000 ms) and the versions that followed are kept below.
+
+### Day 2 live bottleneck
 
 A live run against the public Sarvam APIs (`sarvam-prism`, `sarvam-105b`, `bulbul:v4-flash`, `saaras:v4`) landed here:
 
@@ -15,7 +162,7 @@ A live run against the public Sarvam APIs (`sarvam-prism`, `sarvam-105b`, `bulbu
 
 v1 TTS is faster because it starts speaking on the first clause. The remaining serial cost is Prism: `POST /v2/systemone` took **1315.2 ms p50 (p95 1466.3 ms)** over the public API. In v1 that call blocks before `sarvam-105b` starts streaming.
 
-## Speculative pipelines
+### Speculative pipelines
 
 When local VAD hears a 180 ms pause:
 
@@ -33,7 +180,7 @@ v3 TTFA is `vad + stt + max(prism, first_clause + tts_ttfb)`. TTS wait after EOT
 
 v4 fast-path TTFA is `vad + stt + local_eot + first_micro_chunk + micro_tts`. Hesitation fixtures must never take the fast path. The 5-way bench reports `fast_path_rate`, `prism_calls_saved`, `false_early_commit_rate`, wasted tokens, and wasted TTS chars.
 
-## Mock progression
+### Mock progression
 
 | Mode | TTFA p50 | TTFA p95 | TTS wait after EOT |
 | --- | --- | --- | --- |
@@ -51,7 +198,7 @@ On the Day-2 mock numbers, Prism is still about 1315 ms, so v6 mock TTFA matches
 
 `--mock` uses the Day 2 live stage times so the bench can run offline with the same shape as the public API.
 
-## Live hi-IN discovery
+### Live hi-IN discovery
 
 An earlier `--live --language hi-IN` run, before HTTP/2 and WebSocket TTS, landed at v3 **819.5 ms** p50 once keep-alive dropped Prism to **300.4 ms**. v4 then rose to 1082.9 ms because HTTP/1.1 micro-chunk POSTs contended.
 
@@ -84,82 +231,7 @@ v7 `--live` text-in was **526.7 ms** p50 (**544.1 ms** p95, **-84.2%** vs Naive 
 
 Live turns reuse one `httpx.AsyncClient` with HTTP/2 multiplexing when `h2` is installed.
 
-## Languages
-
-Presets cover the 10 Indic languages Bulbul and Saaras REST both accept:
-
-`hi-IN`, `ta-IN`, `te-IN`, `kn-IN`, `bn-IN`, `mr-IN`, `gu-IN`, `ml-IN`, `pa-IN`, `od-IN`
-
-Each language has a true EOT turn and a mid-sentence hesitation. Odia uses `od-IN` on REST STT/TTS.
-
-## Quickstart
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-export SARVAM_API_KEY="your-key"
-# or put SARVAM_API_KEY=... in a .env file
-```
-
-Day-1 baseline:
-
-```bash
-python baseline_benchmark.py --dry-run
-python baseline_benchmark.py
-```
-
-9-way bench:
-
-```bash
-python3 benchmark_compare.py --mock
-python3 benchmark_compare.py --live
-python3 benchmark_compare.py --audio-live --language hi-IN,ta-IN,te-IN,kn-IN
-python3 benchmark_compare.py --mock --language ta-IN
-```
-
-`--mock` needs no API key. `--live` needs `SARVAM_API_KEY`. Both write `results/compare.json` and print TTFA p50/p95, delta vs naive, TTS wait after EOT, fast-path rate, hesitation cancel accuracy, wasted tokens, wasted TTS chars, and a per-language TTFA table.
-
-Local UI:
-
-```bash
-python3 server.py
-# open http://127.0.0.1:8000
-```
-
-Without `SARVAM_API_KEY` the server stays in **Replay/Demo** mode and labels itself that way. Set `SARVAM_API_KEY` and the same process switches to live Sarvam APIs.
-
-The page has a 9-mode toggle (Naive / v1 / v2 / v3 / v4 / v5 / v6 / v7 / v8), a TTFA gauge, a 10-language selector, EOT and hesitation presets, mic capture, barge-in with cancel-latency ack, stability-gate telemetry, and the 9-way bench.
-
-Health check: `GET /health`. Runtime label: `GET /api/runtime`. Languages: `GET /api/languages`. Demo turn: `GET /api/demo`. Voice socket: `/ws/voice`.
-
-## Docker
-
-```bash
-docker build -t vaanistream .
-docker run --rm -p 8000:8000 -e PORT=8000 vaanistream
-# live:
-docker run --rm -p 8000:8000 -e SARVAM_API_KEY="$SARVAM_API_KEY" vaanistream
-```
-
-The container binds `0.0.0.0` and reads `$PORT` (default 8000), which is what Render, Fly.io, Railway, and Cloud Run inject.
-
-## Tests
-
-```bash
-pytest
-python3 benchmark_compare.py --mock
-```
-
-CI runs the same two commands on push and pull request.
-
-A trainable streaming neural voice activity detector lives in `neural_vad/`.
-It exports an 8-bit model under 100 KB and includes a Silero comparison
-benchmark. See `neural_vad/README.md` for the synthetic smoke run and the
-full training path.
-
-## Version 10
+### Version 10
 
 v10 wires the 91.10 KB INT8 neural voice activity detector (`vaanistream/models/vad_v3_int8.onnx`) into the live pipeline, replaces the cloud Prism wait with turn detector v2, splits replies with the prosody chunker, and handles listener audio through a backchannel-aware barge-in controller so short `haan` / `hmm` acknowledgements duck playback instead of cancelling the turn.
 
@@ -172,7 +244,7 @@ Live speech-to-speech (`results/compare_v10_neural_vad.json`):
 
 Component benches and the earlier v9/v10 comparison dumps live under `results/`. `benchmark_compare.py --mock` now includes v9 and v10 alongside the Day-3 modes.
 
-## Version 11 with neural voice activity detector version 4
+### Version 11 with neural voice activity detector version 4
 
 v11 keeps the v10 stack and opens the streaming speech recognition connection while the speaker is still talking. Each 40 ms audio slice is sent in real time, and the stream is flushed the moment the turn ends, instead of opening the connection after the turn and sending the whole recording in a burst. On turns where the transcript arrives before the turn finishes, the speech recognition wait after the flush is zero.
 
@@ -199,8 +271,7 @@ Detector version 4 on the 45.67-hour endurance benchmark (`results/endurance_ben
 | Speech-shaped noise false alarms at 0.5 | 0.00% | 7.66% | 0.00% |
 | City noise false alarms at 0.5 | 0.75% | 20.79% | 0.30% |
 
-
-## Version 12
+### Version 12
 
 v12 uses Sarvam's fast real-time speech-recognition socket with manual turn-ending. It sends the end-of-speech signal at the version 4 neural detector's 60 ms silence boundary, acts on a safe interim transcript when one arrives, and decides the Marathi question ending and unpunctuated final request words locally, so no turn falls back to the cloud turn check.
 
@@ -216,12 +287,16 @@ Live speech-to-speech (`results/compare_v12_neural_vad.json`, all 21 Indian-lang
 
 Version 12 median time to first audio is 371.54 ms, versus 571.86 ms for version 11 and 2701.83 ms for the naive setup. The local turn decision is 0.55 ms with zero cloud fallbacks. The single prefix-drift cancellation was on the Bengali hesitation turn, which was still held correctly.
 
-## 5-day roadmap
+### Version 13
+
+v13 sends the realtime `speech_end` signal at the acoustic end of speech, 60 ms before the existing silence commit boundary. Audio is split on 40 ms frames so the signal can land inside a frame, while the 60 ms silence commit boundary and hesitation holds stay in place. Headline live numbers are at the top of this README (`results/compare_v13_neural_vad.json`).
+
+### 5-day roadmap
 
 | Day | Date | Work |
 | --- | --- | --- |
 | 1 | Dec 25 | Naive sequential baseline (`baseline_benchmark.py`) |
 | 2 | Dec 26 | Local VAD, Prism end-of-turn, streaming pipeline, comparison UI |
 | 3 | Dec 27 | Speculative v2-v8, streaming STT, stability-gated TTS, 10 languages, 9-way bench |
-| 4 | Dec 28 | 50-clip Hinglish/regional benchmark suite |
+| 4 | Dec 28 | Neural VAD, local turn detector, v10–v13 live latency cuts |
 | 5 | Dec 29 | Polish and demo |
