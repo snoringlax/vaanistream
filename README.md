@@ -300,3 +300,7 @@ v13 sends the realtime `speech_end` signal at the acoustic end of speech, 60 ms 
 | 3 | Dec 27 | Speculative v2-v8, streaming STT, stability-gated TTS, 10 languages, 9-way bench |
 | 4 | Dec 28 | Neural VAD, local turn detector, v10–v13 live latency cuts |
 | 5 | Dec 29 | Polish and demo |
+
+## License
+
+VaaniStream is licensed under the PolyForm Noncommercial License 1.0.0. See `LICENSE`. Personal, research, educational, and evaluation use are free. Commercial use needs a paid license from the owner; see `COMMERCIAL.md`. Contributions must follow `CONTRIBUTING.md`. Third-party notices are in `THIRD_PARTY.md`.
