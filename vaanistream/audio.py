@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """PCM helpers and synthetic 16 kHz frames for VAD and dry-run turns."""
 
 from __future__ import annotations

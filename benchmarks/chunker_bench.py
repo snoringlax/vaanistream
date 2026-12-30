@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Indic + code-switched streaming speech chunker benchmark.
 
 Simulates token-by-token language model streaming at 25-40 ms per token and

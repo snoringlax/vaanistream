@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Stable partial transcripts and prefix-drift checks for v6 prefill."""
 
 from __future__ import annotations

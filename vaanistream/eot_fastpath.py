@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Local syntactic + acoustic EOT confidence scorer.
 
 High-confidence terminal turns skip the ~1.3 s sarvam-prism HTTP gate.
@@ -40,6 +38,40 @@ HESITATION_MARKERS = {
     "ke",
     "ka",
     "phir",
+    # Tamil
+    "aana",
+    "illana",
+    "appo",
+    # Telugu
+    "ante",
+    "kani",
+    "leda",
+    # Kannada
+    "andre",
+    "aadare",
+    # Bengali
+    "mane",
+    "kintu",
+    "ebong",
+    # Marathi
+    "mhanje",
+    "pan",
+    "ani",
+    # Gujarati
+    "ane",
+    "pan",
+    "etle",
+    # Malayalam
+    "athu",
+    "pakshe",
+    "ennal",
+    # Punjabi
+    "te",
+    "par",
+    # Odia
+    "kintu",
+    "au",
+    "mane",
 }
 
 

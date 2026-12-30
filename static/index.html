@@ -277,7 +277,6 @@
     const state = {
       mode: "vaanistream_v8",
       language: "hi-IN",
-      languageLocked: false,
       ws: null,
       micOn: false,
       audioCtx: null,
@@ -336,30 +335,10 @@
       for (const lang of languages || []) {
         const opt = document.createElement("option");
         opt.value = lang.code;
-        const locked = lang.licensed === "false" || lang.tier === "commercial" && lang.licensed !== "true";
-        opt.textContent = locked
-          ? `${lang.name} · commercial license required (${lang.code})`
-          : `${lang.name} · ${lang.mix} (${lang.code})`;
+        opt.textContent = `${lang.name} · ${lang.mix} (${lang.code})`;
         sel.appendChild(opt);
       }
       sel.value = state.language;
-    }
-
-    function resetTurnView() {
-      $("userText").textContent = "User transcript will show here.";
-      $("botText").textContent = "Assistant reply will show here.";
-      $("prismBox").textContent = "Prism gate: waiting for a short pause.";
-      $("ttfaBadge").textContent = "live TTFA: —";
-      $("gaugeValue").textContent = "—";
-      $("gaugeCaption").textContent = "TTFA gauge fills as the active mode reports first audio.";
-      $("ttfaGauge").style.background = "conic-gradient(#2a3344 360deg, #2a3344 0deg)";
-      $("eventLog").textContent = "";
-      for (const id of ["naive", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"]) {
-        const label = $(id + "Label");
-        const bar = $(id + "Bar");
-        if (label) label.textContent = label.textContent.split(":")[0] + ": —";
-        if (bar) bar.innerHTML = "";
-      }
     }
 
     function fillPrompts(prompts) {
@@ -370,10 +349,6 @@
         btn.className = "prompt" + (prompt.eot ? "" : " hesitation");
         btn.textContent = (prompt.eot ? "EOT · " : "Hesitation · ") + prompt.text;
         btn.onclick = () => {
-          if (state.languageLocked) {
-            $("botText").textContent = "This language needs a commercial license. See COMMERCIAL.md.";
-            return;
-          }
           $("userText").textContent = prompt.text;
           $("botText").textContent = "";
           send({ type: "test_turn", id: prompt.id });
@@ -566,21 +541,7 @@
       }
       if (msg.type === "language") {
         state.language = msg.language;
-        state.languageLocked = false;
-        resetTurnView();
         fillPrompts(msg.prompts);
-        return;
-      }
-      if (msg.type === "error") {
-        if (msg.license === "commercial") {
-          state.languageLocked = true;
-          fillPrompts([]);
-          resetTurnView();
-          $("userText").textContent = "This language is not included in the free build.";
-          $("prismBox").textContent = "Commercial license required.";
-        }
-        $("botText").textContent = msg.message || "Request failed.";
-        logEvent(msg.message || "error");
         return;
       }
       if (msg.type === "vad") {
@@ -774,13 +735,7 @@
       state.language = ev.target.value;
       send({ type: "set_language", language: state.language });
     };
-    $("micBtn").onclick = () => {
-      if (state.languageLocked) {
-        $("botText").textContent = "This language needs a commercial license. See COMMERCIAL.md.";
-        return;
-      }
-      return state.micOn ? stopMic() : startMic().catch((err) => logEvent(String(err)));
-    };
+    $("micBtn").onclick = () => (state.micOn ? stopMic() : startMic().catch((err) => logEvent(String(err))));
     $("bargeBtn").onclick = () => {
       if (state.playback) state.playback.pause();
       send({ type: "barge_in" });

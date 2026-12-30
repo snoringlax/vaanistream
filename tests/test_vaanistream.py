@@ -1,6 +1,4 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
-"""Day-3 tests for speculative v2, free languages, mock bench, and FastAPI routes."""
+"""Day-3 tests for speculative v2, 10 languages, mock bench, and FastAPI routes."""
 
 from __future__ import annotations
 
@@ -94,8 +92,8 @@ def test_prism_heuristic_complete_vs_mid_thought() -> None:
     assert done.complete is True
     assert done.end_of_turn > mid.end_of_turn
     assert mid.complete is False
-    english = heuristic_decision("What is my account balance?")
-    assert english.language == "english"
+    tamil = heuristic_decision("En order status enna? Tracking ID SMS la varala.")
+    assert tamil.language == "tamil"
     hesitant = heuristic_decision("Bhai Redis aur Memcached mein, matlab...")
     assert hesitant.complete is False
 
@@ -173,9 +171,20 @@ def test_prism_parse_and_average_helpers() -> None:
     assert list(questions["end_of_turn"]["criteria"])[0] == "false"
 
 
-def test_free_languages_have_eot_and_hesitation_presets() -> None:
+def test_ten_languages_have_eot_and_hesitation_presets() -> None:
     codes = language_codes()
-    assert codes == ["hi-IN", "en-IN"]
+    assert codes == [
+        "hi-IN",
+        "ta-IN",
+        "te-IN",
+        "kn-IN",
+        "bn-IN",
+        "mr-IN",
+        "gu-IN",
+        "ml-IN",
+        "pa-IN",
+        "od-IN",
+    ]
     assert languages_covered() == codes
     for code in codes:
         lang_prompts = [prompt for prompt in PROMPTS if prompt["language"] == code]
@@ -192,8 +201,8 @@ def test_free_languages_have_eot_and_hesitation_presets() -> None:
 def test_legacy_prompt_ids_still_resolve() -> None:
     prompt = prompt_by_id("hinglish-redis")
     assert prompt["language"] == "hi-IN"
-    english = prompt_by_id("en-IN-eot-balance")
-    assert english["language"] == "en-IN"
+    tamil = prompt_by_id("tamil-mix-support")
+    assert tamil["language"] == "ta-IN"
 
 
 @pytest.mark.asyncio
@@ -260,7 +269,7 @@ async def test_speculative_eot_abort_cancels_and_counts_waste() -> None:
 
 
 @pytest.mark.asyncio
-async def test_free_languages_run_in_v2_mock() -> None:
+async def test_all_ten_languages_run_in_v2_mock() -> None:
     pipeline = VoicePipeline(dry_run=True, mode=PipelineMode.VAANISTREAM_V2)
     for code in language_codes():
         eot = next(prompt for prompt in PROMPTS if prompt["language"] == code and prompt.get("eot"))
@@ -302,11 +311,11 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert v3 is not None
     assert v3 < v2 < v1 < naive
     assert payload["vaanistream_v2"]["summary"]["prism_overlap_ms"]["p50"] > 0
-    assert payload["vaanistream_v2"]["summary"]["speculative_cancels"] >= 2
-    assert payload["vaanistream_v2"]["summary"]["wasted_tokens"] >= 2
-    assert payload["vaanistream_v3"]["summary"]["speculative_cancels"] >= 2
-    assert payload["vaanistream_v3"]["summary"]["wasted_tokens"] >= 2
-    assert payload["vaanistream_v3"]["summary"]["wasted_tts_chars"] >= 2
+    assert payload["vaanistream_v2"]["summary"]["speculative_cancels"] >= 10
+    assert payload["vaanistream_v2"]["summary"]["wasted_tokens"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["speculative_cancels"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["wasted_tokens"] >= 10
+    assert payload["vaanistream_v3"]["summary"]["wasted_tts_chars"] >= 10
     assert payload["vaanistream_v3"]["summary"]["tts_wait_after_eot_ms"]["p50"] < payload["vaanistream_v2"]["summary"]["tts_ttfb_ms"]["p50"]
     assert payload["naive"]["summary"]["tts_ttfb_ms"]["p50"] > 3000
     assert payload["vaanistream_v1"]["summary"]["prism_ms"]["p50"] > 1200
@@ -315,7 +324,7 @@ def test_mock_benchmark_writes_three_way_compare_json(tmp_path: Path, monkeypatc
     assert v4 < v3 < v2 < v1 < naive
     assert set(payload["vaanistream_v4"]["summary"]["by_language"]) == set(language_codes())
     assert payload["vaanistream_v4"]["summary"]["false_early_commit_rate"] == 0
-    assert payload["vaanistream_v4"]["summary"]["prism_calls_saved"] >= 2
+    assert payload["vaanistream_v4"]["summary"]["prism_calls_saved"] >= 10
     assert payload["vaanistream_v4"]["summary"]["fast_path_rate"] > 0
     v5 = payload["vaanistream_v5"]["summary"]["ttfa_ms"]["p50"]
     assert v5 is not None
@@ -357,8 +366,7 @@ def test_health_and_demo_routes() -> None:
     assert "vaanistream_v7" in body["modes"]
     assert "vaanistream_v8" in body["modes"]
     assert "hi-IN" in body["languages"]
-    assert "en-IN" in body["languages"]
-    assert "od-IN" not in body["languages"]
+    assert "od-IN" in body["languages"]
     assert body["replay"] is True
     index = client.get("/")
     assert index.status_code == 200
@@ -373,18 +381,17 @@ def test_health_and_demo_routes() -> None:
     assert "v8 Stability Gate" in index.text
     langs = client.get("/api/languages")
     assert langs.status_code == 200
-    licensed = [item for item in langs.json()["languages"] if item.get("licensed") == "true"]
-    assert {item["code"] for item in licensed} == {"hi-IN", "en-IN"}
-    prompts = client.get("/api/prompts", params={"language": "en-IN"})
+    assert len(langs.json()["languages"]) == 10
+    prompts = client.get("/api/prompts", params={"language": "ta-IN"})
     assert prompts.status_code == 200
-    assert all(item["language"] == "en-IN" for item in prompts.json()["prompts"])
+    assert all(item["language"] == "ta-IN" for item in prompts.json()["prompts"])
     runtime = client.get("/api/runtime")
     assert runtime.json()["replay"] is True
-    demo = client.get("/api/demo", params={"language": "en-IN", "mode": "vaanistream_v7"})
+    demo = client.get("/api/demo", params={"language": "kn-IN", "mode": "vaanistream_v7"})
     assert demo.status_code == 200
     demo_body = demo.json()
     assert demo_body["replay"] is True
-    assert demo_body["telemetry"]["language"] == "en-IN"
+    assert demo_body["telemetry"]["language"] == "kn-IN"
     assert demo_body["telemetry"]["eot_confirmed"] is True
     assert demo_body["telemetry"]["mode"] == "vaanistream_v7"
     assert demo_body["telemetry"]["vad_ms"] == 90

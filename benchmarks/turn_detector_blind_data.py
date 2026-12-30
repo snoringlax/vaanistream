@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Brand-new blind end-of-turn test split for the VaaniStream turn detector.
 
 This file was written BEFORE any turn-detector system (fixed timers, LiveKit,

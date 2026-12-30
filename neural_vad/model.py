@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Strictly causal streaming neural voice activity detector.
 
 Architecture (~41K parameters):

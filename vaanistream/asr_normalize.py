@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Normalize real saaras:v4 transcripts before hesitation and EOT gating.
 
 ASR often appends '.', '।', or '...' after a hesitation filler. Those marks
@@ -17,6 +15,11 @@ FILLERS = set(HESITATION_MARKERS) | set(INCOMPLETE_TAILS)
 # finished request is not treated as a mid-turn pause.
 HESITATION_CUES = {
     "matlab",
+    "mane",
+    "ante",
+    "andre",
+    "athu",
+    "mhanje",
     "wait",
     "umm",
     "uh",

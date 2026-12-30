@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Cache Indic prompt WAVs for the --audio-live bench."""
 
 from __future__ import annotations

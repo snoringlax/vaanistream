@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Shared endpoints, model IDs, and pipeline defaults."""
 
 from __future__ import annotations
@@ -44,14 +42,10 @@ SYSTEM_PROMPT = (
 # Fixed prefix so provider KV cache can hit across turns. Keep the opening clause short.
 V6_SYSTEM_PROMPT = "Voice reply. Same language. One short sentence. Start with the answer."
 
-# Free build language codes. Hindi and English ship under Apache 2.0.
-# The other Indic codes remain valid Sarvam API identifiers, but VaaniStream
-# turn detection for those languages is a commercial module.
-FREE_LANGUAGE_CODES = (
+# Bulbul:v4-flash and Saaras REST both accept these 10 Indic codes.
+# Odia is od-IN on REST STT/TTS (or-IN is the realtime STT spelling).
+INDIC_LANGUAGE_CODES = (
     "hi-IN",
-    "en-IN",
-)
-PAID_LANGUAGE_CODES = (
     "ta-IN",
     "te-IN",
     "kn-IN",
@@ -62,9 +56,6 @@ PAID_LANGUAGE_CODES = (
     "pa-IN",
     "od-IN",
 )
-# Sarvam Saaras and Bulbul accept these Indic codes. Odia is od-IN on REST
-# speech recognition and synthesis (or-IN is the realtime spelling).
-INDIC_LANGUAGE_CODES = FREE_LANGUAGE_CODES + PAID_LANGUAGE_CODES
 
 LANGUAGE_TO_TTS = {
     "hinglish": "hi-IN",

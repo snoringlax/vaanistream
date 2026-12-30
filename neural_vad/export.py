@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Export the trained detector to INT8 Open Neural Network Exchange format."""
 
 from __future__ import annotations

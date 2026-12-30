@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Trainable streaming neural voice activity detector for VaaniStream."""
 
 from neural_vad.features import CausalLogMel, extract_logmel

@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Tests for Round 4: pipeline v10 and the streaming audio front-end."""
 
 from __future__ import annotations
@@ -38,13 +36,14 @@ def test_v10_mode_aliases_and_earlier_modes_still_parse() -> None:
 def test_v10_detects_saaras_dropped_filler_hesitations() -> None:
     # Exact Saaras transcripts from the four live hesitations v9 answered.
     assert dropped_filler_hesitation("order status.") == "saaras-dropped-filler-fragment"
-    assert dropped_filler_hesitation("mera order.") == "saaras-dropped-filler-fragment"
-    assert dropped_filler_hesitation("account balance.") == "saaras-dropped-filler-fragment"
+    assert dropped_filler_hesitation("NA order status ఏంటి అంతే.") == "saaras-ante-final"
+    assert dropped_filler_hesitation("माझा electricity bill.") == "saaras-dropped-filler-fragment"
+    assert dropped_filler_hesitation("നാളെ morning bus.") == "saaras-dropped-filler-fragment"
     # Complete turns and short acknowledgements must not be held by this rule.
     assert dropped_filler_hesitation("हाँ।") is None
     assert dropped_filler_hesitation("ठीक है।") is None
     assert dropped_filler_hesitation("कल सुबह 9:00 बजे के लिए एक cab book करनी है, airport के लिए।") is None
-    assert dropped_filler_hesitation("What is my account balance?") is None
+    assert dropped_filler_hesitation("என் order status என்ன?") is None
 
 
 def test_v10_cross_script_prefix_matching() -> None:

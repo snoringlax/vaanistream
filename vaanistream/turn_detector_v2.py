@@ -1,15 +1,18 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """VaaniStream upgraded Indian-language turn detector, version 2.
 
 Version 2 keeps the version 1 hashed n-gram model (trained only on the
 development split) and adds two things that version 1 lacked:
 
-1. Question and command endings for the free languages. A finished Hindi
-   question can end in "kyun", and a polite Hindi command can end in
-   "-kijiye" or "-karo". English questions and requests are recognised
-   from their opening words. These endings raise the completion
-   probability. Paid-language endings load only from the commercial plugin.
+1. Regional question and command endings. In Indian languages the question
+   word can come at the end of a finished question ("... varala yen",
+   "... raaledu enduku", "... aseni keno", "... aala nahi ka"), and polite
+   commands end in language-specific imperative suffixes ("-kijiye",
+   "-pannunga", "-cheyandi", "-korun", "-nondva", "-maadi", "-cheyyu",
+   "-nondho", "-karo"). These endings are recognised from general grammar,
+   in both native script and romanised spelling, and raise the completion
+   probability. Endings that merely look similar but keep the floor
+   ("yenna" = because, "endukante" = because, "kaaran" = because) are
+   explicitly excluded.
 
 2. Smooth pause-duration confidence fusion. Version 1 used three hard
    bands, so a finished sentence that the text model scored as
@@ -51,6 +54,22 @@ _PUNCT = {"?", ".", ",", "!", "।", "॥"}
 WHY_FINAL = {
     # Hindi / Hinglish
     "kyun", "kyon", "kyu", "kyoon", "क्यों", "क्यूँ", "क्यु",
+    # Punjabi
+    "kiun", "ਕਿਉਂ", "ਕਿਉ",
+    # Gujarati
+    "kem", "કેમ",
+    # Marathi (का is also the yes/no particle; both mean a finished question)
+    "kaa",
+    # Bengali
+    "keno", "ক্যানো", "কেন",
+    # Tamil
+    "yen", "yaen", "ஏன்",
+    # Telugu
+    "enduku", "endhuku", "yenduku", "ఎందుకు",
+    # Kannada
+    "yaake", "yake", "yaaki", "ಯಾಕೆ",
+    # Malayalam
+    "enthukondu", "enthina", "enthinu", "എന്തുകൊണ്ട്", "എന്തുകൊണ്ടു", "എന്തിന്", "എന്തിനു",
     # English
     "why",
 }
@@ -65,16 +84,44 @@ YESNO_FINAL = {"kya", "क्या", "na", "ना"}
 # Imperative (command) endings.
 # ---------------------------------------------------------------------------
 IMPERATIVE_WORDS = {
-    # Hindi / Hinglish
+    # Hindi / Hinglish / Punjabi / Gujarati romanised
     "karo", "kariye", "kijiye", "kijiyega", "dijiye", "dijiyega", "deejiye", "lijiye", "leejiye",
     "batao", "bataiye", "bataiye", "bataye", "batayein", "bhejo", "bhejiye", "bhejdo", "dikhao",
     "dikhaiye", "suniye", "suno", "boliye", "bolo", "likhiye", "likho", "badlo", "badla", "badaliye",
     "kar do", "kardo", "do", "lo", "rakho", "rakhiye", "hatao", "hataiye", "jodo", "jodiye",
-    "chalu", "bandh", "roko", "rok",
+    "chalu", "bandh", "roko", "rok", "dasso", "daso", "dasdo", "aapo", "apo", "moklo", "mokalo",
+    "nondho", "nondh", "karjo",
     # Devanagari
     "करो", "करें", "कीजिए", "कीजिये", "दीजिए", "दीजिये", "लीजिए", "लीजिये", "बताओ", "बताइए",
     "बताइये", "भेजो", "भेजिए", "दिखाइए", "सुनिए", "बोलिए", "लिखिए", "बदलो", "दो", "लो", "रखो",
     "रखिए", "हटाइए", "रोकिए", "कीजिए।",
+    # Gurmukhi
+    "ਕਰੋ", "ਦੱਸੋ", "ਭੇਜੋ", "ਦਿਓ", "ਲਿਖੋ", "ਬਦਲੋ",
+    # Gujarati script
+    "કરો", "આપો", "મોકલો", "નોંધો", "કહો", "બદલો", "લખો",
+    # Bengali
+    "korun", "korben", "din", "bolun", "pathan", "likhun", "janan", "korun.",
+    "করুন", "দিন", "বলুন", "পাঠান", "লিখুন", "জানান", "করবেন",
+    # Marathi
+    "kara", "dya", "sanga", "pathva", "nondva", "bagha", "liha", "thambva", "kara.",
+    "करा", "द्या", "सांगा", "पाठवा", "नोंदवा", "बघा", "लिहा", "थांबवा", "बदला",
+    # Tamil
+    "pannunga", "pannungal", "sollunga", "sollungal", "kodunga", "anuppunga", "paarunga",
+    "maathunga", "moodunga", "podunga", "kelunga", "vaanga", "edunga", "niruthunga",
+    "பண்ணுங்க", "பண்ணுங்கள்", "சொல்லுங்க", "சொல்லுங்கள்", "கொடுங்க", "அனுப்புங்க", "பாருங்க",
+    "மாத்துங்க", "மூடுங்க", "நிறுத்துங்க", "பதிவு",
+    # Telugu
+    "cheyandi", "cheyyandi", "cheppandi", "ivvandi", "pampandi", "pampinchandi", "choosandi",
+    "marchandi", "rayandi", "aapandi", "pettandi", "teesukondi",
+    "చేయండి", "చెయ్యండి", "చెప్పండి", "ఇవ్వండి", "పంపండి", "చూడండి", "మార్చండి", "రాయండి", "ఆపండి",
+    "పెట్టండి",
+    # Kannada
+    "maadi", "madi", "heli", "kodi", "kalisi", "kaluhisi", "nodi", "badalisi", "barsi", "nillisi",
+    "ಮಾಡಿ", "ಹೇಳಿ", "ಕೊಡಿ", "ಕಳಿಸಿ", "ನೋಡಿ", "ಬದಲಾಯಿಸಿ", "ಬರೆಯಿರಿ", "ನಿಲ್ಲಿಸಿ", "ದಾಖಲಿಸಿ",
+    # Malayalam
+    "cheyyu", "cheyyuka", "parayu", "tharoo", "tharoo", "ayakku", "ayakkuka", "nokku", "mattu",
+    "ezhuthu", "nirthu", "cheythu",
+    "ചെയ്യൂ", "ചെയ്യുക", "പറയൂ", "തരൂ", "അയക്കൂ", "നോക്കൂ", "മാറ്റൂ", "എഴുതൂ", "നിർത്തൂ",
     # English
     "please",
 }
@@ -82,16 +129,28 @@ IMPERATIVE_WORDS = {
 IMPERATIVE_SUFFIXES = (
     # Hindi polite
     "ijiye", "iyega", "iye", "इजिए", "ियेगा", "िए",
+    # Tamil polite plural
+    "unga", "ungal", "ுங்க", "ுங்கள்", "ங்கள்",
+    # Telugu polite
+    "andi", "ండి",
+    # Bengali polite
+    "করুন",
+    # Kannada
+    "ಿಸಿ",
 )
 # Words that end like an imperative but hold the floor ("wait"): never boost.
 IMPERATIVE_BLOCKLIST = {
-    "ruko", "rukiye", "raho", "wait", "रुको", "रुकिए",
+    "ruko", "rukiye", "thamba", "thambaa", "raho", "iri", "aagandi", "darun", "দাঁড়ান", "थांबा",
+    "रुको", "रुकिए", "madi", "wait", "nilkku", "nillu", "thobho", "ubha", "இருங்க", "இருங்கள்",
+    "இரு", "స్వల్ప",
 }
 
 # Request / desire endings ("I want ...") are finished requests.
 DESIRE_FINAL = {
-    "chahiye", "चाहिए",
-    "hai", "है",
+    "chahiye", "चाहिए", "venum", "வேணும்", "வேண்டும்", "kavali", "కావాలి", "chai", "চাই",
+    "pahije", "पाहिजे", "beku", "ಬೇಕು", "venam", "വേണം", "joie", "જોઈએ", "chahida", "ਚਾਹੀਦਾ",
+    "hai", "है", "aahe", "आहे", "chhe", "છે", "ide", "ಇದೆ", "undi", "ఉంది", "ache", "আছে",
+    "irukku", "இருக்கு", "undu", "ഉണ്ട്",
 }
 
 # English request frames that are complete when they do not end in a function word.
@@ -108,11 +167,19 @@ ENGLISH_QUESTION_STARTS = {
 # Floor-holding endings that must keep waiting.
 # ---------------------------------------------------------------------------
 CONDITIONAL_FINAL = {
-    "toh", "तो", "agar", "अगर", "tab", "तब",
-    "to", "na", "if", "then",
+    "toh", "तो", "agar", "अगर", "tab", "तब", "tar", "तर", "tahole", "তাহলে", "taan", "ਤਾਂ",
+    "to", "તો", "na", "if", "then",
+    "padithe", "aithe", "unte", "పడితే", "అయితే", "ఉంటే",
+    "bandre", "aadre", "idre", "ಬಂದ್ರೆ", "ಆದ್ರೆ", "ಇದ್ರೆ",
+    "peinjudhu", "vandha", "vandhaal", "panna", "ஆல்",
+    "peythal", "aayal", "poyal", "പെയ്താൽ", "ആയാൽ", "പോയാൽ",
+    "hogidre",
 }
 BECAUSE_FINAL = {
-    "kyunki", "kyonki", "क्योंकि", "because",
+    "kyunki", "kyonki", "क्योंकि", "because", "karon", "কারণ", "karan", "कारण", "kaaranam",
+    "കാരണം", "yaakandre", "yakandre", "ಯಾಕಂದ್ರೆ", "enthukonnal", "എന്തുകൊണ്ടെന്നാൽ",
+    "endukante", "ఎందుకంటే", "yenna", "yennaa", "ஏன்னா", "ennana", "ਕਿਉਂਕਿ",
+    "karan ke", "કારણ કે", "કારણ", "jehetu",
 }
 # "kem" is Gujarati "why" (complete) — remove from because set.
 BECAUSE_FINAL.discard("kem")
@@ -125,26 +192,41 @@ HESITATION_PHRASES = (
     ("kya", "hai", "na"), ("wo", "kya", "hai"),
 )
 HESITATION_FINAL = {
-    "matlab", "मतलब", "like", "umm", "uh",
+    "athayathu", "athayatu", "അതായത്", "athavathu", "அதாவது", "adhavadhu", "andre", "ಅಂದ್ರೆ",
+    "ante", "అంటే", "mane", "মানে", "mhanje", "म्हणजे", "matlab", "मतलब", "etle", "એટલે",
+    "ਮਤਲਬ", "ఆ", "vandhu", "வந்து", "like", "umm", "uh",
 }
 HESITATION_WAIT_WORDS = {
-    "ruko", "rukiye", "raho", "wait",
-    "second", "minute", "hold", "रुको",
+    "ruko", "rukiye", "thamba", "raho", "iri", "aagandi", "darun", "nilkku", "thobho", "wait",
+    "second", "minute", "nimisham", "nimisha", "hold", "रुको", "थांबा", "দাঁড়ান", "रुको",
+    "ಇರಿ", "నిమిషం", "நிமிஷம்",
 }
 
 # Postpositions that mark a noun phrase which still expects its verb.
 POSTPOSITIONS = {
     "ka", "ke", "ki", "ko", "se", "mein", "me", "par", "pe", "tak", "liye", "wala", "wale",
     "का", "के", "की", "को", "से", "में", "पर", "तक", "लिए",
+    "ku", "la", "oda", "kitta", "கு", "ல", "கிட்ட",
+    "ki", "lo", "nundi", "kosam", "కి", "లో", "కోసం",
+    "er", "r", "ke", "te", "theke", "jonno", "এর", "কে", "তে", "জন্য",
+    "cha", "chi", "che", "la", "madhe", "sathi", "चा", "ची", "चे", "ला", "मध्ये", "साठी",
+    "da", "di", "de", "nu", "vich", "layi", "ਦਾ", "ਦੀ", "ਦੇ", "ਨੂੰ", "ਵਿੱਚ", "ਲਈ",
+    "no", "ni", "na", "ne", "ma", "mate", "નો", "ની", "ના", "ને", "માં", "માટે",
+    "na", "ge", "alli", "gaagi", "ನ", "ಗೆ", "ಅಲ್ಲಿ", "ಗಾಗಿ",
+    "ude", "nte", "il", "inu", "vendi", "ന്റെ", "ഉടെ", "ൽ", "വേണ്ടി",
     "of", "for", "to", "with", "my", "the", "a", "an", "in", "on", "at", "from", "about",
 }
 # Relative-clause markers: "the ticket that I booked ..." is unfinished.
 RELATIVE_MARKERS = {
-    "jo", "जो",
-    "that", "which", "booked", "ordered",
+    "jo", "जो", "je", "যে", "jo", "ਜੋ", "je", "જે", "je", "जे",
+    "panna", "vaangina", "vangia", "chesina", "cheytha", "kelela", "kelelam", "kelela",
+    "madida", "karelun", "kita", "that", "which", "booked", "ordered",
 }
-RELATIVE_SUFFIXES = ()
-RESUMPTIVE_FINAL = {"wo", "woh", "वो"}
+RELATIVE_SUFFIXES = (
+    "लेलं", "लेला", "लेली", "करेलं", "panna", "cheytha", "chesina", "madida", "karela",
+    "করেছি", "korechhi", "kinechhi", "वांगिना",
+)
+RESUMPTIVE_FINAL = {"sheta", "সেটা", "oh", "ਉਹ", "wo", "woh", "वो", "te", "ते", "adu", "అది", "adhu", "அது"}
 
 
 
@@ -152,32 +234,45 @@ RESUMPTIVE_FINAL = {"wo", "woh", "वो"}
 # speaker is asking for time and still holds the floor, even if the words after
 # it look like a finished clause.
 LEADING_STALLS = (
-    ("ek", "second"), ("ek", "sec"), ("ek", "minute"), ("one", "moment"),
+    ("ek", "second"), ("ek", "sec"), ("ikk", "minute"), ("ek", "minute"), ("one", "moment"),
     ("one", "second"), ("give", "me", "a"), ("zara", "rukiye"), ("zara", "ruko"), ("thoda", "ruko"),
-    ("hold", "on"), ("wait",), ("ruko",),
+    ("thoda", "thamba"), ("thodu", "thobho"), ("konjam", "irunga"), ("konchem", "aagandi"),
+    ("ektu", "opekkha"), ("ektu", "darun"), ("swalpa", "iri"), ("swalpa", "wait"),
+    ("kurachu", "nilkku"), ("oru", "nimisham"), ("okka", "nimisham"), ("hold", "on"), ("wait",), ("ruko",),
     ("एक", "सेकंड"), ("एक", "मिनट"), ("ज़रा", "रुकिए"), ("जरा", "रुकिए"),
 )
 
 # Capability / possibility question endings ("... முடியுமா", "... যাবে", "... శకాయ").
 CAPABILITY_SUFFIXES = (
+    "mudiyuma", "mudiyumaa", "முடியுமா", "லாமா", "aama",
+    "jabe", "habe", "যাবে", "হবে", "parbo",
+    "shakay", "શકાય", "sakay",
+    "aamo", "ആമോ", "amo", "ാമോ", "aamoo",
+    "bahuda", "ಬಹುದಾ", "bahude",
+    "vacha", "వచ్చా", "ochcha", "వచ్చు",
     "sakta", "sakti", "sakte",
 )
 # Future / "when will it be ready" verb endings that close a question.
 FUTURE_FINAL = {
-    "hoga", "होगा",
-    "hogi", "होगी",
+    "aagum", "aaguma", "ஆகும்", "hobe", "হবে", "hoil", "होईल", "thashe", "થશે", "hoga", "होगा",
+    "hogi", "होगी", "hovega", "ਹੋਵੇਗਾ", "aakum", "ആകും", "avutundi", "అవుతుంది", "aagutte", "ಆಗುತ್ತೆ",
+    "milel", "मिळेल", "yeil", "येईल", "barutte", "ಬರುತ್ತೆ", "aavse", "આવશે", "aavegi", "ਆਵੇਗੀ", "varum", "வரும்", "kittum", "கிடைக்கும்", "sigutte", "dorukutundi",
 }
 # Polite closings.
 CLOSING_PHRASES = (
     ("bas", "itna", "hi", "poochna", "tha"), ("बस", "इतना", "ही", "पूछना", "था"), ("bas", "itna", "hi"), ("बस", "इतना", "ही"), ("koi", "baat", "nahi"), ("कोई", "बात", "नहीं"),
-    ("rehne", "do"),
-    ("no", "worries"), ("that's", "all"), ("thats", "all"),
+    ("dorkar", "nei",), ("দরকার", "নেই"), ("rehan", "dio"), ("ਰਹਿਣ", "ਦਿਓ"), ("rehne", "do"),
+    ("rahva", "dya",), ("no", "worries"), ("that's", "all"), ("thats", "all"),
 )
-BECAUSE_EXTRA = set()
+# Telugu "kabatti" = because.
+BECAUSE_EXTRA = {"kabatti", "కాబట్టి"}
 
 
 RELATIVE_PARTICIPLES_END = (
-    "hua", "hui", "हुआ",
+    "kelela", "keleli", "kelela", "kelel", "केलेला", "केलेली", "केलेलं", "केलेले",
+    "karelun", "karelu", "करेलुं", "करेलु", "karela", "કરેલું", "કરેલો",
+    "chesina", "చేసిన", "cheytha", "ചെയ്ത", "madida", "ಮಾಡಿದ", "panna", "pannina",
+    "vaangina", "kita", "করা", "kora", "hua", "hui", "हुआ",
 )
 
 
@@ -274,10 +369,9 @@ _HESF_C = _canon_set(HESITATION_FINAL)
 _REL_C = _canon_set(RELATIVE_MARKERS)
 _RES_C = _canon_set(RESUMPTIVE_FINAL)
 TELL_IMPERATIVES = {
-    "batao", "bataiye", "bolo", "boliye",
-    "kaho", "tell", "say",
+    "sollu", "sollunga", "batao", "bataiye", "bolo", "boliye", "cheppu", "cheppandi", "sanga",
+    "bolo", "kaho", "parayu", "heli", "bolun", "dasso", "tell", "say",
 }
-MARATHI_RULES_ENABLED = False
 POSSESSIVE_FINAL = {
     "my", "your", "his", "her", "their", "our", "mera", "meri", "mere", "apna", "apni", "apne",
     "a", "an", "the", "this", "that", "ek", "एक", "मेरा", "मेरी", "मेरे", "अपना",
@@ -342,7 +436,7 @@ def floor_holding(text: str, words: list[str]) -> str | None:
     # (the food that I ordered online ...). A participle followed by a bare noun.
     if len(words) >= 3 and _relative_participle_noun(words):
         return "relative-clause-fragment"
-    if last in BECAUSE_EXTRA or last in {"liye", "लिए"}:
+    if last in BECAUSE_EXTRA or last in {"sathi", "साठी", "gaagi", "ಗಾಗಿ", "mate", "માટે", "layi", "ਲਈ", "jonno", "জন্য", "vendi", "വേണ്ടി", "kosam", "కోసం", "liye", "लिए"}:
         return "purpose-or-because"
     if hesitation_phrase(words):
         return "hesitation-phrase"
@@ -373,13 +467,11 @@ def floor_holding(text: str, words: list[str]) -> str | None:
     return None
 
 
-_MARATHI_HINTS: set[str] = set()
+_MARATHI_HINTS = {"maza", "mazi", "maze", "mala", "aahe", "nahi", "aala", "aali", "zala", "zali", "kay", "kuthe", "kadhi", "milel", "hoil", "आहे", "नाही", "माझा", "माझी", "माझं", "मला", "आला", "झाला", "कुठे", "कधी"}
 _HINDI_HINTS = {"mera", "meri", "mere", "mujhe", "hai", "hain", "nahi", "kya", "kaise", "मेरा", "मेरी", "मुझे", "है", "हैं", "नहीं", "क्या"}
 
 
 def _looks_marathi(words: list[str]) -> bool:
-    if not MARATHI_RULES_ENABLED:
-        return False
     m = sum(1 for w in words if w in _MARATHI_HINTS)
     h = sum(1 for w in words if w in _HINDI_HINTS)
     deva = any("ऀ" <= ch <= "ॿ" for w in words for ch in w)
@@ -606,65 +698,8 @@ class IndicTurnDetectorV2:
         return Path(MODEL_PATH).stat().st_size
 
 
-def refresh_rule_indexes() -> None:
-    """Rebuild script-insensitive lookup sets after a commercial plugin merge."""
-    global _WHY_C, _IMP_C, _DESIRE_C, _COND_C, _BECAUSE_C, _POST_C, _CONT_C
-    global _FILL_C, _BLOCK_C, _WAIT_C, _HESF_C, _REL_C, _RES_C, _TELL_C, _POSS_C, _FUTURE_C
-    _WHY_C = _canon_set(WHY_FINAL)
-    _IMP_C = _canon_set(IMPERATIVE_WORDS)
-    _DESIRE_C = _canon_set(DESIRE_FINAL)
-    _COND_C = _canon_set(CONDITIONAL_FINAL)
-    _BECAUSE_C = _canon_set(BECAUSE_FINAL)
-    _POST_C = _canon_set(POSTPOSITIONS)
-    _CONT_C = _canon_set(CONTINUATION_WORDS)
-    _FILL_C = _canon_set(FILLERS)
-    _BLOCK_C = _canon_set(IMPERATIVE_BLOCKLIST)
-    _WAIT_C = _canon_set(HESITATION_WAIT_WORDS)
-    _HESF_C = _canon_set(HESITATION_FINAL)
-    _REL_C = _canon_set(RELATIVE_MARKERS)
-    _RES_C = _canon_set(RESUMPTIVE_FINAL)
-    _TELL_C = _canon_set(TELL_IMPERATIVES)
-    _POSS_C = _canon_set(POSSESSIVE_FINAL)
-    _FUTURE_C = _canon_set(FUTURE_FINAL)
-    default_detector_v2.cache_clear()
-
-
-def merge_commercial_rules(payload: dict[str, Any]) -> None:
-    """Union paid-language tables into the live detector."""
-    global IMPERATIVE_SUFFIXES, RELATIVE_SUFFIXES, LEADING_STALLS, CAPABILITY_SUFFIXES
-    global CLOSING_PHRASES, RELATIVE_PARTICIPLES_END, MARATHI_RULES_ENABLED
-    set_names = (
-        "WHY_FINAL", "KA_WORDS", "YESNO_FINAL", "IMPERATIVE_WORDS", "IMPERATIVE_BLOCKLIST",
-        "DESIRE_FINAL", "CONDITIONAL_FINAL", "BECAUSE_FINAL", "HESITATION_FINAL",
-        "HESITATION_WAIT_WORDS", "POSTPOSITIONS", "RELATIVE_MARKERS", "RESUMPTIVE_FINAL",
-        "FUTURE_FINAL", "BECAUSE_EXTRA", "TELL_IMPERATIVES", "POSSESSIVE_FINAL",
-    )
-    tuple_names = (
-        "IMPERATIVE_SUFFIXES", "RELATIVE_SUFFIXES", "LEADING_STALLS", "CAPABILITY_SUFFIXES",
-        "CLOSING_PHRASES", "RELATIVE_PARTICIPLES_END", "HESITATION_PHRASES",
-    )
-    for name in set_names:
-        extra = payload.get(name)
-        if extra:
-            globals()[name].update(extra)
-    for name in tuple_names:
-        extra = payload.get(name)
-        if extra:
-            current = globals()[name]
-            globals()[name] = tuple(current) + tuple(item for item in extra if item not in current)
-    if payload.get("MARATHI_RULES_ENABLED"):
-        MARATHI_RULES_ENABLED = True
-    extra_hints = payload.get("_MARATHI_HINTS")
-    if extra_hints:
-        _MARATHI_HINTS.update(extra_hints)
-    refresh_rule_indexes()
-
-
 @lru_cache(maxsize=1)
 def default_detector_v2() -> IndicTurnDetectorV2:
-    from vaanistream.licensing import load_commercial_plugin
-
-    load_commercial_plugin()
     return IndicTurnDetectorV2()
 
 

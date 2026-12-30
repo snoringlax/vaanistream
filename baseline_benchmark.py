@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Naive sequential VaaniStream baseline.
 
 Measures Prism end-of-turn, sarvam-105b-conversations, and bulbul:v4-flash
