@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Hinglish/Indic clause chunker for first-audio TTS.
 
 Splits on clause punctuation used in mixed Hindi/English and Tamil-English

@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Two-stage partial stability gate for speculative TTS.
 
 LLM prefill may start on an early partial. TTS waits until two consecutive

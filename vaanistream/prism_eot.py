@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """sarvam-prism semantic end-of-turn gate.
 
 Scores whether a partial Hinglish/Indic utterance is turn-complete or a
@@ -19,7 +17,7 @@ from typing import Any, Callable
 import httpx
 
 from vaanistream.config import EOT_THRESHOLD, PRISM_MODEL, PRISM_URL
-from vaanistream.languages import PRISM_LANGUAGE_TO_CODE, all_known_languages
+from vaanistream.languages import LANGUAGES, PRISM_LANGUAGE_TO_CODE
 
 log = logging.getLogger("vaanistream.prism")
 
@@ -34,6 +32,11 @@ INCOMPLETE_TAILS = {
     "toh",
     "to",
     "matlab",
+    "mane",
+    "mhanje",
+    "ante",
+    "andre",
+    "athu",
     "like",
     "because",
     "kyunki",
@@ -51,14 +54,21 @@ QUESTION_WORDS = {
     "kab",
     "kahan",
     "kyun",
+    "enna",
+    "enti",
+    "enu",
     "ki",
+    "kay",
+    "shu",
+    "entha",
+    "kana",
     "what",
     "how",
     "why",
     "when",
 }
+TAMIL_MARKERS = {"enna", "pannunga", "varala", "irukku", "la", "unga"}
 HINDI_MARKERS = {"kya", "hai", "mein", "nahi", "hogi", "karun", "baje"}
-ENGLISH_MARKERS = {"what", "please", "account", "refund", "ticket", "order"}
 
 Transport = Callable[[dict[str, Any]], dict[str, Any]]
 AsyncTransport = Callable[[dict[str, Any]], Any]
@@ -138,12 +148,13 @@ def heuristic_decision(
 def guess_language(text: str) -> str:
     tokens = {tok.strip(".,?!।").lower() for tok in text.split()}
     scores: dict[str, int] = {}
-    for item in all_known_languages():
-        scores[item["code"]] = len(tokens & set(item.get("markers") or ()))
+    for item in LANGUAGES:
+        scores[item["code"]] = len(tokens & set(item["markers"]))
     best_code = max(scores, key=scores.get)
     if scores[best_code] >= 1:
-        if best_code == "en-IN":
-            return "english"
+        # Keep Day-2 labels for Hindi/Tamil so existing tests stay stable.
+        if best_code == "ta-IN":
+            return "tamil"
         if best_code == "hi-IN":
             latin = sum(1 for tok in tokens if tok.isascii() and tok.isalpha())
             hindi = len(tokens & HINDI_MARKERS)
@@ -170,7 +181,7 @@ def language_criteria() -> dict[str, str]:
         "english": "Mostly English",
         "tamil": "Tamil, possibly mixed with English",
     }
-    for item in all_known_languages():
+    for item in LANGUAGES:
         if item["code"] == "hi-IN":
             continue
         key = item["name"].lower()

@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Causal 16 kHz log-mel features for streaming voice activity detection.
 
 Each 20 ms hop produces one 40-bin log-mel vector. The 25 ms analysis window

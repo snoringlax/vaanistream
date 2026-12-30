@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Nine-way latency bench: naive vs VaaniStream v1 through v8.
 
 Naive waits for 600 ms of silence, then runs STT, a full LLM completion, and
@@ -31,7 +29,7 @@ from vaanistream.clients import SarvamClients
 from vaanistream.http_pool import close_shared_pool, get_shared_pool
 from vaanistream.languages import language_codes, public_languages
 from vaanistream.pipeline import PipelineMode, VoicePipeline, run_barge_in_probe
-from vaanistream.prompts import all_prompts, eot_prompts, hesitation_prompts, public_prompt
+from vaanistream.prompts import PROMPTS, eot_prompts, hesitation_prompts, public_prompt
 from vaanistream.telemetry import STAGE_KEYS
 
 RESULTS_PATH = Path("results/compare.json")
@@ -76,17 +74,7 @@ def _language_list(language: str | None) -> list[str] | None:
         return None
     from vaanistream.languages import normalize_language
 
-    from vaanistream.licensing import CommercialLicenseError
-
-    codes = []
-    for part in language.split(","):
-        token = part.strip()
-        if not token:
-            continue
-        try:
-            codes.append(normalize_language(token))
-        except CommercialLicenseError as exc:
-            raise SystemExit(str(exc)) from exc
+    codes = [normalize_language(part.strip()) for part in language.split(",") if part.strip()]
     return codes or None
 
 
@@ -295,8 +283,7 @@ async def run_mode(
     pipeline = VoicePipeline(api_key=api_key, dry_run=mock, debias=debias, mode=mode)
     turns: list[dict[str, Any]] = []
     languages = _language_list(language)
-    catalog = all_prompts()
-    prompts = catalog if not languages else [p for p in catalog if p["language"] in languages]
+    prompts = PROMPTS if not languages else [p for p in PROMPTS if p["language"] in languages]
     cache_clients = None
     if audio_live and not mock and api_key:
         cache_clients = SarvamClients(api_key, pool=get_shared_pool())
@@ -425,7 +412,7 @@ async def run_compare(
         "debias": debias,
         "language": language,
         "languages": public_languages(),
-        "prompts": [public_prompt(prompt) for prompt in all_prompts()],
+        "prompts": [public_prompt(prompt) for prompt in PROMPTS],
         "eot_prompt_ids": [
             prompt["id"]
             for prompt in eot_prompts()

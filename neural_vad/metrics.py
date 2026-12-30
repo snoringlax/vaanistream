@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Frame-level voice activity detection metrics."""
 
 from __future__ import annotations

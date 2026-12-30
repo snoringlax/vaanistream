@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Round 8 tests: v13 early speech_end at the acoustic end of speech, 60 ms commit boundary."""
 
 import asyncio
@@ -140,11 +138,11 @@ def test_v13_local_decisions_match_v12() -> None:
     v13 = VoicePipeline(mode="v13", mock=True)
     for text in (
         "कल सुबह नौ बजे के लिए एक कैब बुक करनी है एयरपोर्ट के लिए",
-        "what is my account balance?",
+        "माझा electricity bill due date क्या है? late fee लागेल का?",
     ):
         decision = v13._local_turn_decision(text)
         assert decision is not None and decision.complete, text
-    for text in ("भाई Redis और Memcast में, मतलब", "I wanted to ask about my refund, umm...", "order status."):
+    for text in ("भाई Redis और Memcast में, मतलब", "എന്നാലേ മോർണിംഗ് ബസ് അതു", "কাল সকালে train মানে?"):
         decision = v13._local_turn_decision(text)
         assert decision is not None and not decision.complete, text
 

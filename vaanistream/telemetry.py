@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Per-turn latency telemetry."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Head-to-head benchmark against Silero and the VaaniStream DSP baseline."""
 
 from __future__ import annotations

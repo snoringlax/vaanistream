@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """FastAPI server for the VaaniStream 4-mode latency demo."""
 
 from __future__ import annotations
@@ -23,8 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from vaanistream.audio import as_int16
 from vaanistream.http_pool import close_shared_pool, get_shared_pool
-from vaanistream.languages import locked_languages, public_languages
-from vaanistream.licensing import CommercialLicenseError, license_status
+from vaanistream.languages import public_languages
 from vaanistream.pipeline import NEURAL_VAD_MODES,  PipelineMode, VoicePipeline
 from vaanistream.prompts import PROMPTS, prompt_by_id, prompts_for_language, public_prompt
 
@@ -87,26 +84,18 @@ async def health() -> dict[str, Any]:
         "runtime": runtime_label(),
         "has_api_key": bool(api_key()),
         "modes": ["naive", "vaanistream_v1", "vaanistream_v2", "vaanistream_v3", "vaanistream_v4", "vaanistream_v5", "vaanistream_v6", "vaanistream_v7", "vaanistream_v8"],
-        "languages": [item["code"] for item in public_languages() if item.get("licensed") == "true"],
-        "license": license_status(),
+        "languages": [item["code"] for item in public_languages()],
     }
 
 
 @app.get("/api/languages")
 async def languages() -> dict[str, Any]:
-    return {
-        "languages": public_languages(),
-        "locked_languages": locked_languages(),
-        "license": license_status(),
-    }
+    return {"languages": public_languages()}
 
 
 @app.get("/api/prompts")
 async def prompts(language: str | None = None) -> dict[str, Any]:
-    try:
-        items = prompts_for_language(language) if language else PROMPTS
-    except CommercialLicenseError as exc:
-        return JSONResponse({"error": str(exc), "language": exc.language, "license": "commercial"}, status_code=402)
+    items = prompts_for_language(language) if language else PROMPTS
     return {"prompts": [public_prompt(item) for item in items]}
 
 
@@ -151,12 +140,10 @@ async def demo(language: str | None = None, mode: str = "vaanistream_v8") -> JSO
         mode=mode,
         pool=None if replay_default() else get_shared_pool(),
     )
+    items = prompts_for_language(language) if language else PROMPTS[:2]
+    prompt = next((item for item in items if item.get("eot")), items[0])
     try:
-        items = prompts_for_language(language) if language else PROMPTS[:2]
-        prompt = next((item for item in items if item.get("eot")), items[0])
         telemetry = await pipeline.run_prompt_turn(prompt)
-    except CommercialLicenseError as exc:
-        return JSONResponse({"error": str(exc), "language": exc.language, "license": "commercial"}, status_code=402)
     finally:
         await pipeline.aclose()
     return JSONResponse(
@@ -196,27 +183,12 @@ class VoiceSession:
             await self.send({"type": "mode", "mode": self.pipeline._canonical_mode()})
             return
         if kind == "set_language":
-            requested = str(message.get("language") or "hi-IN")
-            try:
-                from vaanistream.languages import normalize_language
-
-                self.language = normalize_language(requested)
-                prompts = [public_prompt(item) for item in prompts_for_language(self.language)]
-            except CommercialLicenseError as exc:
-                await self.send(
-                    {
-                        "type": "error",
-                        "license": "commercial",
-                        "language": requested,
-                        "message": str(exc),
-                    }
-                )
-                return
+            self.language = str(message.get("language") or "hi-IN")
             await self.send(
                 {
                     "type": "language",
                     "language": self.language,
-                    "prompts": prompts,
+                    "prompts": [public_prompt(item) for item in prompts_for_language(self.language)],
                 }
             )
             return
@@ -308,10 +280,7 @@ class VoiceSession:
         async def on_event(event: dict[str, Any]) -> None:
             await self.send(event)
 
-        try:
-            await self.pipeline.run_prompt_turn(prompt, on_event=on_event)
-        except CommercialLicenseError as exc:
-            await self.send({"type": "error", "license": "commercial", "message": str(exc)})
+        await self.pipeline.run_prompt_turn(prompt, on_event=on_event)
 
     async def _run_audio(self, pcm: np.ndarray) -> None:
         async def on_event(event: dict[str, Any]) -> None:
@@ -321,17 +290,14 @@ class VoiceSession:
         if self.dry_run:
             matches = prompts_for_language(self.language)
             hint = matches[0]["text"] if matches else "Mic turn"
-        try:
-            await self.pipeline.run_turn(
-                pcm=pcm,
-                skip_stt=self.dry_run,
-                transcript_hint=hint,
-                language=self.language,
-                tts_language=self.language,
-                on_event=on_event,
-            )
-        except CommercialLicenseError as exc:
-            await self.send({"type": "error", "license": "commercial", "message": str(exc)})
+        await self.pipeline.run_turn(
+            pcm=pcm,
+            skip_stt=self.dry_run,
+            transcript_hint=hint,
+            language=self.language,
+            tts_language=self.language,
+            on_event=on_event,
+        )
 
     async def _ack_barge_in(self) -> None:
         elapsed = await self.pipeline.barge_in()

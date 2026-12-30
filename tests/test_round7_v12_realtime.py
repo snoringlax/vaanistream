@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Round 7 tests: v12 realtime speech recognition, 60 ms endpoint, v4 neural detector."""
 
 import asyncio
@@ -30,22 +28,22 @@ def test_v12_uses_v4_neural_detector_with_60ms_endpoint() -> None:
     assert v11.vad_backend == "neural_v4"
 
 
-def test_v12_hindi_question_decided_locally() -> None:
-    text = "kal ka mausam kaisa rahega?"
+def test_v12_marathi_question_particle_decided_locally() -> None:
+    text = "माझा electricity bill due date क्या है? late fee लागेल का?"
+    assert marathi_question_particle_final(text)
     v12 = VoicePipeline(mode="v12", mock=True)
     decision = v12._local_turn_decision(text)
     assert decision is not None and decision.complete
     v11 = VoicePipeline(mode="v11", mock=True)
-    # Version 11 still uses the local detector for a clear Hindi question.
-    assert v11._local_turn_decision(text) is not None
+    assert v11._local_turn_decision(text) is None
 
 
 def test_v12_terminal_request_words_decided_locally() -> None:
     v12 = VoicePipeline(mode="v12", mock=True)
     for text in (
         "कल सुबह नौ बजे के लिए एक कैब बुक करनी है एयरपोर्ट के लिए",
-        "please send me the invoice",
-        "what is my account balance?",
+        "ನನ್ನ ರಿಫಂಡ್ ಇನ್ನೂ ಬರಲಿಲ್ಲ ಯು ಪಿ ಐ ರಿವರ್ಸಲ್ ಸ್ಟೇಟಸ್ ಹೇಳಿ ಪ್ಲೀಸ್",
+        "ਕੱਲ੍ਹ ਸ਼ਾਮ ਡਾਕਟਰ ਅਪੋਇੰਟਮੈਂਟ ਬੁੱਕ ਕਰਨੀ ਹੈ ਛੇ ਵਜੇ ਸਲਾਟ ਮਿਲੇਗਾ",
     ):
         decision = v12._local_turn_decision(text)
         assert decision is not None and decision.complete, text
@@ -56,10 +54,14 @@ def test_v12_hesitations_still_held_locally() -> None:
     for text in (
         "भाई Redis और Memcast में, मतलब",
         "order status.",
-        "Bhai Redis aur Memcached mein, matlab...",
-        "I wanted to ask about my refund, umm...",
-        "mera order.",
-        "account balance.",
+        "NA order status ఏంటి అంతే.",
+        "ನನ್ನ refund ಅಂದ್ರೆ.",
+        "কাল সকালে train মানে?",
+        "माझा electricity bill.",
+        "મારો OTP મતલબ.",
+        "എന്നാലേ മോർണിംഗ് ബസ് അതു",
+        "ਕੱਲ੍ਹ ਸ਼ਾਮ doctor ਮਤਲਬ",
+        "ମୋ account balance ମାନେ",
     ):
         decision = v12._local_turn_decision(text)
         assert decision is not None and not decision.complete, text
@@ -68,11 +70,11 @@ def test_v12_hesitations_still_held_locally() -> None:
 
 def test_partial_classifier_rejects_undecided_and_generic_scores() -> None:
     v12 = VoicePipeline(mode="v12", mock=True)
-    truncated = "I want to book a"
+    truncated = "ମୁଁ କଣ ରି ବାଲାନ୍ସ କେନା ଅଛି ମିନି ଷ୍ଟେଟମେଣ୍ଟ ପ"
     assert classify_partial(truncated, v12._local_turn_decision(truncated)) is None
     undecided = "कल सुबह नौ बजे के लिए एक कैब बुक करनी है एयरपोर्ट के"
     assert classify_partial(undecided, v12._local_turn_decision(undecided)) is None
-    cue = "Bhai Redis aur Memcached mein kya difference hai? Short mein batao."
+    cue = "কাল সকালে হাওড়া থেকে ট্রেন টিকিট লাগবে উইন্ডো সিট পাওয়া যাবে"
     assert classify_partial(cue, v12._local_turn_decision(cue)) == "complete"
 
 

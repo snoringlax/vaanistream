@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Second brand-new blind end-of-turn split.
 
 The first blind split (benchmarks/turn_detector_blind_data.py) was evaluated

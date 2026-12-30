@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Held-out Indic + code-switched end-of-turn benchmark cases.
 
 Each base utterance is a streaming transcript as it would look at the moment

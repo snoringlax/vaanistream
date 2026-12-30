@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Compact, CPU-only end-of-turn and hesitation detector for Indian languages.
 
 The detector answers one question at a pause: *given the transcript so far and
@@ -11,9 +9,8 @@ Design (first principles for Indian-language and code-switched speech):
   not finished until the verb or auxiliary arrives, so a pause after an object,
   a postposition (ko, se, mein, ke liye, nundi, theke, ...) or a conjunction
   (aur, lekin, kyunki, toh, agar, ...) is a mid-turn pause, not an end of turn.
-* Hesitation fillers (umm, matlab, "ek second", "wo kya kehte hain") signal
-  that the speaker is still holding the floor. Paid-language fillers load
-  only from the commercial plugin.
+* Hesitation fillers (umm, matlab, mane, mhanje, ante, andre, "ek second",
+  "wo kya kehte hain") signal that the speaker is still holding the floor.
 * Multi-part dictation (phone numbers, one-time passwords, addresses) has
   natural pauses between digit groups.
 * Streaming speech recognition often drops punctuation, so the detector never
@@ -51,11 +48,10 @@ SAFETY_TIMEOUT_MS = 2400.0
 HIGH_THRESHOLD = 0.60
 LOW_THRESHOLD = 0.25
 
-# Hindi and English tables ship in the free core. Paid-language tables are
-# merged at runtime only when the commercial plugin is installed.
 FILLERS = {
-    "umm", "um", "uh", "uhh", "hmm", "hm", "er", "matlab", "मतलब",
-    "actually", "basically", "like", "wait", "second", "minute", "hold",
+    "umm", "um", "uh", "uhh", "hmm", "hm", "er", "matlab", "मतलब", "mane", "মানে",
+    "mhanje", "म्हणजे", "ante", "అంటే", "andre", "ಅಂದ್ರೆ", "athu", "அது", "vandhu", "வந்து",
+    "actually", "basically", "like", "wait", "second", "minute", "nimisham", "hold",
     "उम्म", "अं",
 }
 CONTINUATION_WORDS = {
@@ -66,10 +62,15 @@ CONTINUATION_WORDS = {
     # English
     "and", "or", "but", "because", "if", "when", "that", "which", "for", "to", "the", "a", "an", "my",
     "of", "with", "from", "about", "was", "at", "in", "on", "by", "whether", "while",
+    # Dravidian / eastern postpositions and conjunctions
+    "ku", "irundhu", "nundi", "nunchi", "endukante", "kani", "leda", "theke", "karon", "kintu",
+    "ebong", "tahole", "jodi", "hun", "madhun", "karan", "ani", "inda", "ge", "yaakandre",
+    "ninnu", "ilekku", "enthukonnal", "thi", "mathi", "etle", "ton", "vichon",
+    "থেকে", "কারণ", "நుండి", "থেকে",
 }
 DICTATION_CUES = {
     "number", "numbers", "no", "otp", "pin", "code", "mobile", "phone", "account", "pnr",
-    "aadhaar", "card", "नंबर", "नम्बर",
+    "aadhaar", "card", "नंबर", "नम्बर", "సంఖ్య", "எண்",
 }
 _TOKEN_RE = re.compile(r"[\w\u0900-\u0d7f]+|…|[?.,!।]")
 _PUNCT = {"?", ".", ",", "!", "।"}
@@ -291,18 +292,8 @@ class IndicTurnDetector:
         return Path(MODEL_PATH).stat().st_size
 
 
-def set_model_path(path: Path | str) -> None:
-    """Point the detector at a different weight file and drop the cache."""
-    global MODEL_PATH
-    MODEL_PATH = Path(path)
-    default_detector.cache_clear()
-
-
 @lru_cache(maxsize=1)
 def default_detector() -> IndicTurnDetector:
-    from vaanistream.licensing import load_commercial_plugin
-
-    load_commercial_plugin()
     return IndicTurnDetector()
 
 

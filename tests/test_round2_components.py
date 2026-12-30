@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Tests for the Round 2 turn detector and streaming chunker."""
 
 from __future__ import annotations
@@ -37,9 +35,10 @@ def test_v2_waits_on_hesitation_and_commits_regional_why_and_commands() -> None:
     ):
         assert detector.decide(text, 850).end_of_turn is False, text
     for text in (
-        "kal ka mausam kaisa rahega",
-        "please mera address badal dijiye",
-        "what is my account balance",
+        "enoda refund innum varala yen",
+        "naa refund inka raaledu enduku",
+        "amar refund ekhono aseni keno",
+        "please amar complaint register korun",
         "haan",
     ):
         assert detector.decide(text, 220).end_of_turn is True, text

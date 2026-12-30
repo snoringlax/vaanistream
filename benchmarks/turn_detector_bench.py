@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """End-of-turn benchmark: fixed silence timers, LiveKit turn detector,
 VaaniStream v8 (offline heuristic and live Sarvam Prism gate), and the
 upgraded VaaniStream Indic turn detector.

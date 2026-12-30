@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Indic prosody-aware streaming speech chunker (VaaniStream upgraded chunker).
 
 The chunker turns a token stream from the language model into speakable

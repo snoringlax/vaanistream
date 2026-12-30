@@ -1,5 +1,3 @@
-# Copyright 2026 snoringlax
-# SPDX-License-Identifier: Apache-2.0
 """Head-to-head benchmark of the streaming audio front-end against three baselines.
 
 Data: the 120 held-out English/Hindi/Hinglish speech clips in speech_eval, as
