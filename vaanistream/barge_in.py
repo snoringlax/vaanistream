@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Backchannel-aware interruption (barge-in) controller for VaaniStream.
 
 While the assistant is speaking, the listener's microphone carries three very

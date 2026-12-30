@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Deterministic mock Sarvam runtime with Day-2 live latency numbers.
 
 Control-flow sleeps stay short so CI is fast. Reported stage times match the

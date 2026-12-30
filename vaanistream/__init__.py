@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """VaaniStream: low-latency Hinglish/Indic voice runtime."""
 
 from vaanistream.chunker import ClauseChunker, split_clauses

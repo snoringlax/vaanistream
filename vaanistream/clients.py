@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Async Sarvam API clients for STT, chat, and TTS."""
 
 from __future__ import annotations

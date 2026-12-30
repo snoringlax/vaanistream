@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Industry turn-detector baselines used by the end-of-turn benchmark.
 
 * FixedSilenceTimer: end the turn once silence reaches a fixed duration.

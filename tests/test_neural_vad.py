@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the causal streaming neural voice activity detector."""
 
 from __future__ import annotations

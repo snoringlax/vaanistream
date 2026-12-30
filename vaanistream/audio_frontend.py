@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Sub-millisecond streaming 16 kHz audio front-end for noisy Indian environments.
 
 The front-end processes 20 ms slices causally and keeps state between slices so

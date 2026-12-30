@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 # Extra development-only utterances written to cover verb-final questions,
 # imperatives, and object-final unfinished clauses across languages.
 DEV_EXTRA: list[tuple[str, str, str]] = [

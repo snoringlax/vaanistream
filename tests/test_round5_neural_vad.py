@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Round 5 tests: 91.10 KB neural voice activity detector runtime and v10 wiring."""
 
 from __future__ import annotations

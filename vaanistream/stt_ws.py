@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Streaming Saaras STT over WebSocket, with REST fallback left to the caller.
 
 Audio is sent while the user is still speaking. `stt_ms` is the time from the

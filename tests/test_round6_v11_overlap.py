@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Round 6 tests: v11 real-time overlapped streaming speech recognition."""
 
 from __future__ import annotations

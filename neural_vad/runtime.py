@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """ONNX Runtime streaming wrapper with dual-threshold hysteresis and hangover."""
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 {
-  "trained_on": "dev split + dev extra (never the held-out test split)",
-  "training_utterances": 275,
+  "trained_on": "Hindi, Hinglish, and Indian English dev split + dev extra (never the held-out test split)",
+  "training_utterances": 100,
   "regularization_C": 10.0,
-  "leave_one_language_out_dev_auc": 0.9578,
+  "leave_one_language_out_dev_auc": 0.9602,
   "buckets": 4096,
-  "nonzero_weights": 3735,
-  "weights_file_bytes": 14393
+  "nonzero_weights": 2474,
+  "weights_file_bytes": 8797
 }

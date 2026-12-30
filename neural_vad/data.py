@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Open-source speech loading, synthetic mixtures, and on-the-fly augmentation.
 
 Supports:

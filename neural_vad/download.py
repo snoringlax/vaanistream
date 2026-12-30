@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Download the starter noise / impulse-response mix for neural VAD training."""
 
 from __future__ import annotations

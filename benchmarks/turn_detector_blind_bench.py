@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Blind end-of-turn benchmark on the brand-new untouched blind split.
 
 Systems:
