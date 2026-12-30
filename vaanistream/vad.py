@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Local 16 kHz acoustic VAD.
 
 Frame-level detector using RMS energy, zero-crossing rate, and an adaptive

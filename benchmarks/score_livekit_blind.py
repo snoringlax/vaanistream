@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Score a blind split with the real LiveKit multilingual turn detector."""
 import json, sys
 from pathlib import Path

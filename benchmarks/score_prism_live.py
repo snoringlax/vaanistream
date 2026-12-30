@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 import json, os, time
 from concurrent.futures import ThreadPoolExecutor
 from benchmarks.turn_detector_data import base_utterances

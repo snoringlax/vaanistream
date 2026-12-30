@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the compact Indic end-of-turn detector and its benchmark."""
 
 from __future__ import annotations

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Barge-in (interruption) benchmark for Indian-language voice agents.
 
 Each case plays a listener sound into the microphone while the assistant is

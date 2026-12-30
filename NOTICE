@@ -1,0 +1,49 @@
+VaaniStream
+Copyright 2026 snoringlax
+
+This product includes software developed for the free VaaniStream core,
+licensed under the Apache License, Version 2.0.
+
+Paid language modules are not part of this NOTICE grant. See
+LICENSE-COMMERCIAL.md.
+
+Third-party software used by the runtime, and not redistributed as source
+inside this repository, includes:
+
+- FastAPI, MIT License
+- Starlette, BSD 3-Clause License
+- Uvicorn, BSD 3-Clause License
+- Pydantic, MIT License
+- HTTPX, BSD 3-Clause License
+- h2, MIT License
+- websockets, BSD 3-Clause License
+- NumPy, BSD 3-Clause License and other permissive notices in the NumPy package
+- SciPy, BSD 3-Clause License
+- ONNX Runtime, MIT License
+- Requests, Apache License 2.0
+- python-dotenv, BSD 3-Clause License
+- python-multipart, Apache License 2.0
+
+Optional training and comparison tools, also not vendored here:
+
+- PyTorch, BSD-style license
+- Silero voice activity detector, MIT License, Copyright 2020-present Silero Team
+- Hugging Face Datasets and huggingface_hub, Apache License 2.0
+- scikit-learn, BSD 3-Clause License
+
+Published comparison numbers refer to third-party systems. Those systems
+keep their own licenses:
+
+- Silero voice activity detector: MIT License
+- LiveKit turn detector models: LiveKit Model License. The LiveKit model
+  files are not included in this repository. LiveKit says those models may
+  be used with the LiveKit Agents framework, and not as a standalone model
+  or with another framework. Reproducing the LiveKit comparison requires
+  downloading LiveKit's model under LiveKit's terms.
+- Google FLEURS: Creative Commons Attribution 4.0. The FLEURS clips are not
+  redistributed in this repository. The published Hindi and multilingual
+  scores are evaluation results.
+
+Training scripts can download datasets that are not stored in this
+repository. See THIRD_PARTY.md for the license notes, including datasets
+whose terms may restrict commercial use.

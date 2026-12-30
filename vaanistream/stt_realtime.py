@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """v12: Saaras realtime socket with interim transcripts and an early speech_end.
 
 The legacy streaming socket used by v11 only returns a final transcript, about
@@ -56,13 +58,8 @@ SAFE_PARTIAL_CUES = {
 TERMINAL_PARTIAL_WORDS = {
     "लिए",
     "liye",
-    "ಪ್ಲೀಸ್",
     "please",
-    "ਮਿਲੇਗਾ",
     "मिलेगा",
-    "પઠાન્તુ",
-    "ପଠାନ୍ତୁ",
-    "કરું",
     "करूं",
     "करूँ",
 }

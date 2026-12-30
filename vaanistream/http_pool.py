@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Shared httpx.AsyncClient with keep-alive pooling.
 
 Turns reuse one client so STT, Prism, LLM, and TTS do not pay a fresh

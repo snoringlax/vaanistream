@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the Round 3 backchannel-aware barge-in controller and pipeline v9."""
 
 from __future__ import annotations

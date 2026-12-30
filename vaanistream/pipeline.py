@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Naive sequential and VaaniStream v1-v13 voice pipelines."""
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from vaanistream.config import (
 )
 from vaanistream.http_pool import HttpPool, get_shared_pool
 from vaanistream.languages import normalize_language
+from vaanistream.licensing import require_language
 from vaanistream.mock_runtime import MockSarvamRuntime, mock_stage_timings
 from vaanistream.prefix_guard import prefix_holds, stable_partial
 from vaanistream.stability_gate import StabilityGate
@@ -105,25 +108,16 @@ _INDIC_DIGITS = set("०१२३४५६७८९০১২৩৪৫৬৭৮�
 
 # Telugu "ante" (that is...) is a hesitation filler, but Saaras sometimes writes it
 # as "అంతే" ("that is all"), which reads like a finished statement.
-_SAARAS_ANTE_FORMS = {"అంతే", "అంతేనా", "anthe"}
+_SAARAS_ANTE_FORMS: set[str] = set()
 
 # Words that show a short clause already has its verb, question or request, so a
-# trailing full stop really does end the turn.
+# trailing full stop really does end the turn. Hindi and English ship here.
 _SHORT_COMPLETE_MARKERS = {
     "hai", "hain", "ho", "hun", "tha", "thi", "kya", "karo", "kar", "do", "batao", "bataiye",
     "chahiye", "milega", "milegi", "haan", "nahi", "nahin", "theek", "ok", "okay", "yes", "no",
     "please", "thanks", "dhanyavaad", "shukriya", "stop", "ruko", "cancel", "book",
     "है", "हैं", "हो", "हूँ", "था", "थी", "क्या", "करो", "दो", "बताओ", "बताइए", "चाहिए",
     "मिलेगा", "मिलेगी", "हाँ", "हां", "नहीं", "ठीक", "धन्यवाद", "शुक्रिया",
-    "ஆம்", "இல்லை", "வேண்டும்", "சொல்லுங்க", "பண்ணுங்க",
-    "అవును", "కాదు", "కావాలి", "చెప్పండి", "చేయండి", "ఉంది", "ఏంటి",
-    "ಹೌದು", "ಇಲ್ಲ", "ಬೇಕು", "ಹೇಳಿ", "ಮಾಡಿ",
-    "হ্যাঁ", "না", "চাই", "বলুন", "করুন", "লাগবে",
-    "आहे", "नाही", "पाहिजे", "सांगा", "करा",
-    "છે", "નથી", "જોઈએ", "કરો", "કહો",
-    "ആണ്", "അല്ല", "വേണം", "പറയൂ",
-    "ਹੈ", "ਨਹੀਂ", "ਚਾਹੀਦਾ", "ਦੱਸੋ", "ਕਰੋ",
-    "ଅଛି", "ନାହିଁ", "ଦରକାର", "କୁହନ୍ତୁ",
 }
 
 
@@ -259,19 +253,26 @@ def cross_script_prefix(partial: str, final: str) -> bool:
     return script_family(partial) == "latin" and script_family(final) == "indic"
 
 
-_MARATHI_VERB_ENDINGS = ("ेल", "ईल", "तील", "णार", "ला", "ली", "ले", "ता", "ते", "तो", "नाही")
+_MARATHI_VERB_ENDINGS: tuple[str, ...] = ()
+_MARATHI_HINT_WORDS: set[str] = set()
 
 
 def marathi_question_particle_final(text: str) -> bool:
-    """True when a sentence ends in the Marathi question particle 'का' after a Marathi verb."""
+    """True when a sentence ends in the Marathi question particle 'का' after a Marathi verb.
+
+    The free build leaves this rule disabled. The commercial plugin fills in the
+    Marathi verb endings and hint words.
+    """
     import unicodedata as _ud
 
+    if not _MARATHI_VERB_ENDINGS or not _MARATHI_HINT_WORDS:
+        return False
     raw = _ud.normalize("NFKC", text or "").strip()
     words = [w.strip('".,?!।;:()') for w in raw.split()]
     words = [w for w in words if w]
     if len(words) < 3 or words[-1] != "का":
         return False
-    if not any(w in {"माझा", "माझी", "माझं", "मला", "आहे", "नाही", "काय"} for w in words):
+    if not any(w in _MARATHI_HINT_WORDS for w in words):
         return False
     prev = words[-2]
     return prev.endswith(_MARATHI_VERB_ENDINGS)
@@ -597,12 +598,12 @@ class VoicePipeline:
             mode=self._canonical_mode(),
             prompt_id=prompt_id,
             dry_run=self.dry_run,
-            language=normalize_language(language),
+            language=require_language(normalize_language(language) if language else "hi-IN"),
             kind=kind,
         )
         telemetry.vad_backend = self.vad_backend
         self._expected_eot = expected_eot
-        self._turn_language = normalize_language(language)
+        self._turn_language = require_language(normalize_language(language) if language else "hi-IN")
         wall_started = time.perf_counter()
 
         async def emit(event: dict[str, Any]) -> None:

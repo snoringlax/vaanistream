@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Streaming runtime for the 91.10 KB neural voice activity detector.
 
 The default model is the version 4 INT8 graph (``vad_v4_int8.onnx``). If that

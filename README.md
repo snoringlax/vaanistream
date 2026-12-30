@@ -1,8 +1,27 @@
 # VaaniStream
 
-VaaniStream is a low-latency voice-to-voice runtime for Indian-language voice agents. A speaker talks in Hindi, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, or Odia. VaaniStream detects when speech has ended, transcribes it, decides whether the turn is finished or only a hesitation, generates a short spoken reply, and plays that reply back.
+VaaniStream is a low-latency voice-to-voice runtime for Indian-language voice agents. A speaker talks, VaaniStream detects when speech has ended, transcribes it, decides whether the turn is finished or only a hesitation, generates a short spoken reply, and plays that reply back.
 
-The current engine is **Version 13**. On a live 21-turn run across those 10 languages, median time to first audio is **308.02 ms**, versus **2,460.79 ms** for a naive serial pipeline.
+The free build supports Hindi and English. Turn detection for Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, and Odia is a paid commercial module.
+
+The current engine is **Version 13**. On a live 21-turn run across 10 Indian languages, median time to first audio is **308.02 ms**, versus **2,460.79 ms** for a naive serial pipeline. Those published numbers were measured with the full 10-language turn detector.
+
+## Free and paid
+
+| Part | License | What you get |
+| --- | --- | --- |
+| Voice engine, pipeline, and software interfaces | Apache License 2.0 | Free |
+| 91-kilobyte neural voice activity detector and its weights | Apache License 2.0 | Free |
+| Turn detector for Hindi and English | Apache License 2.0 | Free |
+| Public benchmark suite and results, including Silero and LiveKit comparisons | Apache License 2.0 | Free |
+| Replay mode and tests | Apache License 2.0 | Free |
+| Turn detector for Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, and Odia | Commercial license | Paid |
+| Audio-first turn detector using pitch and rhythm | Commercial license | Coming |
+| Turn detector tuned for low-quality telephone audio | Commercial license | Coming |
+| Builds for small embedded chips | Commercial license | Coming |
+| Custom tuning on a company's own call recordings | Commercial license | Coming |
+
+If the free build is asked for a paid language, it returns a commercial-license message and does not guess. Details are in `COMMERCIAL.md`.
 
 **Demo video:** [PLACEHOLDER — add demo video URL]
 
@@ -82,9 +101,15 @@ On 120 unseen Google FLEURS clips, VaaniStream and LiveKit Mini tied at **71/120
 
 ## Languages
 
-`hi-IN`, `ta-IN`, `te-IN`, `kn-IN`, `bn-IN`, `mr-IN`, `gu-IN`, `ml-IN`, `pa-IN`, `od-IN`
+Free build: `hi-IN` (Hindi and Hinglish) and `en-IN` (English).
 
-Each language has a complete-turn preset and a mid-sentence hesitation preset.
+Paid commercial module: `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN`, `od-IN`.
+
+Each free language has a complete-turn preset and a mid-sentence hesitation preset. The published 10-language benchmark results below are unchanged. Reproducing the paid-language turn detector requires the commercial module.
+
+## License
+
+The free core is licensed under the Apache License 2.0. See `LICENSE` and `NOTICE`. Paid modules are described in `COMMERCIAL.md` and `LICENSE-COMMERCIAL.md`. Contributions must follow `CONTRIBUTING.md`.
 
 ## How to run
 
@@ -144,6 +169,8 @@ python3 benchmark_compare.py --mock
 ```
 
 CI runs the same two commands on push and pull request. `test_health_and_demo_routes` expects replay mode, so run pytest without `SARVAM_API_KEY`.
+
+The free test suite checks Hindi and English, and checks that a paid language returns the commercial-license message.
 
 A trainable streaming neural voice activity detector lives in `neural_vad/`. See `neural_vad/README.md` for the synthetic smoke run and the full training path.
 

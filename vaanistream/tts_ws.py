@@ -1,3 +1,5 @@
+# Copyright 2026 snoringlax
+# SPDX-License-Identifier: Apache-2.0
 """Persistent Bulbul WebSocket TTS with HTTP stream fallback.
 
 The socket stays warm across clauses so LLM tokens can be flushed without a
